@@ -1,0 +1,26 @@
+# Release via Open MPC's reusable workflow (template: openmpc/templates/README.md).
+# Run it from the Actions tab ("Run workflow"): it builds the SDK project for both CPUs with Open MPC's pinned SDK,
+# packages the catalog zips (Gen1 armv7, Gen2 aarch64, SDK zip) and attaches them to a DRAFT release.
+# Test the draft's own zip on the MPC, then publish the draft (that creates the tag).
+# Before every release, move BOTH pins (<sha>) to the current main of open-mpc/mpc-vst-plugins.
+# For now this points at the "Starter Gain" toolchain check; switch sdk_project, plugin_id and about to the
+# real plugin before its first release (plugin_id is permanent once released).
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "X.Y.Z (must equal plugin.json version)", required: true }
+      dry_run: { type: boolean, default: true }
+jobs:
+  release:
+    uses: open-mpc/mpc-vst-plugins/.github/workflows/vst-release.yml@16f4ec43ca3ff51be9d341419be972f0ab780bfe
+    permissions: { contents: write }
+    with:
+      tools_ref: 16f4ec43ca3ff51be9d341419be972f0ab780bfe
+      tag: starter-gain-v${{ inputs.version }}
+      version: ${{ inputs.version }}
+      sdk_project: plugins/Starter Gain
+      plugin_id: starter-gain
+      license: MIT
+      about: Toolchain check (gain / tone / mix). Not for release.
+      dry_run: ${{ inputs.dry_run }}

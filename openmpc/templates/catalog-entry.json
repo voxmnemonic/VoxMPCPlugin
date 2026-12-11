@@ -1,0 +1,11 @@
+{
+  "id": "PLUGIN-ID",
+  "name": "Plugin Name",
+  "author": "Vox",
+  "repo": "voxmnemonic/voxmpcplugin",
+  "kind": "effect",
+  "license": "MIT",
+  "summary": "One plain-ASCII line on what it sounds like or does.",
+  "style": "one id from catalog/styles.json for this kind",
+  "tags": ["two", "to-eight-from-catalog/tags.json"]
+}
