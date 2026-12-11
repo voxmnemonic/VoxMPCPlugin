@@ -111,11 +111,14 @@ public:
         }
         const double wm = 0.5 * clamp(d.drive[2], 0.0f, 1.0f);
         for (int ch = 0; ch < 2; ++ch) wire_[ch].shape.m = wm;
-        // Make-up so each stage stays near unity at speech level (~0.25 peak).
-        mkTarget_[0] = 0.25f / std::max(0.05f, (float)std::fabs(vel_[0].shape.f(0.25 * gTarget_[0])));
-        mkTarget_[1] = 0.25f / std::max(0.05f, (float)std::fabs(rust_[0].shape.f(0.25 * 1.0 * gTarget_[1])));
-        mkTarget_[2] = 0.25f / std::max(0.05f, (float)std::fabs(wire_[0].shape.f(0.25 * 1.5 * gTarget_[2])));
-        mkTarget_[2] = std::min(mkTarget_[2], 2.0f);
+        // Make-up: each stage's output RMS for a sine at a typical vocal peak
+        // (measured through the stage's own curve, 32 points) is brought back to
+        // the input's RMS, so turning a drive up changes the tone, not the level.
+        // Wire's input is first narrowed to its radio band, so it is driven from a
+        // lower level and given that energy back.
+        mkTarget_[0] = makeup(vel_[0].shape, 0.25 * gTarget_[0], 0.3);
+        mkTarget_[1] = makeup(rust_[0].shape, 0.25 * gTarget_[1], 0.3);
+        mkTarget_[2] = makeup(wire_[0].shape, 0.12 * 1.5 * gTarget_[2], 0.33);
         for (int ch = 0; ch < 2; ++ch)
         {
             // Velvet: tilt tone, a lowpass sweeping 1.5k..16k.
@@ -175,6 +178,19 @@ public:
     }
 
 private:
+    template <class Shape>
+    static float makeup(const Shape& sh, double amp, double target)
+    {
+        double acc = 0.0;
+        for (int i = 0; i < 32; ++i)
+        {
+            const double y = sh.f(amp * std::sin(6.283185307179586 * (i + 0.5) / 32.0)) - sh.f(0.0);
+            acc += y * y;
+        }
+        const double rms = std::sqrt(acc / 32.0);
+        return (float)clamp(target * 0.70710678 / std::max(1e-3, rms), 0.05, 8.0);
+    }
+
     float stage(int ch, int s, float x)
     {
         const float g = gSm_[s];

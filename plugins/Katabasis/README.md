@@ -9,31 +9,61 @@ scanlines, fire and blue tear light.
 ![pages](docs/preview/all-pages.png)
 
 **Status: 0.1.0. Loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
-The sound was checked offline with a synthetic voice (levels, tails, no NaNs or clipping beyond the output ceiling).
+The sound was checked offline with a synthetic voice and test signals (aliasing, reverb decay and echo density, 60 s
+stability runs, clicks when switching things); see "Sound engine" below for the numbers.
 See "Check on the device" below for what is still to check.
 
 ## Signal flow
 
 ```
-input trim -> low cut -> DRIVE: Velvet / Rust / Wire (2x oversampled; Series | Parallel | Split; Drive Mix)
+input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Series | Parallel | Split; Drive Mix)
                          = the voice
-   voice --> GHOSTS: Doubler (two detuned late copies, L and R) + Chorus (three taps, L C R)
-   voice --> ECHO  (send/return; Straight | Ping-Pong | Scatter | Rise; dark tape loop; ducks under the voice)
-   voice --> CRYPT (8-line body network -> 8-line Dark Tail network; Abyss octave-down shadow; Freeze)
+   voice --> GHOSTS: Doubler (two wandering "second takes", L and R) + Chorus (three taps, L C R, BBD-style band)
+   voice --> ECHO  (send/return; Straight | Ping-Pong | Scatter | Rise; dark tape loop that blurs each repeat; ducks)
+   voice --> CRYPT (8x4 diffuser -> 16-line body FDN -> 16-line Dark Tail FDN; Abyss octave descent; Freeze)
    HAUNT moves the four wet returns around the field; the dry voice stays centred for the PA.
    THROW opens the Echo and/or Crypt send fully while it is on; what it threw keeps ringing after release.
-   voice + returns -> Mix (against the raw input) -> Output -> soft ceiling at 0 dBFS
+   voice + returns -> Mix (against the raw input, phase-aligned) -> Output -> soft ceiling at 0 dBFS
 ```
 
-- **Velvet**: warm biased-tanh saturation (even harmonics), tone from dark to open.
+- **Velvet**: warm biased sigmoid saturation (even harmonics, a softer knee than tanh), tone from dark to open.
 - **Rust**: asymmetric fuzz with a built-in gate, so it is silent between phrases.
-- **Wire**: a radio/megaphone band (500 to 2800 Hz centre) into a rectifier and wavefolder.
+- **Wire**: a radio/megaphone band (500 to 2800 Hz centre) into a wavefolder blended with a rectified fold.
 - **Dark Tail**: feeds the room into a second, longer, darker and slower network. More Dark Tail means a longer,
   lower, murkier tail while the early reflections stay clear. **Abyss** adds an octave-down shadow of the voice
-  to that tail only.
+  to that tail only, and lets the tail fall through the octave shifter again, so it keeps descending until it
+  drops out of hearing.
 - **Haunt** modes: Orbit (the returns circle the room), Swarm (they jump to random places), Breathe (width follows
   how loud you sing) and Flicker (the wet sound stutters between sides). Spread sets how independently the four
   returns move.
+
+## Sound engine
+
+How each part is built, and what was measured (offline at 44.1 kHz against the 0.1.0 engine, with `tools/soundcheck/run.sh`):
+
+- **Drive**: all three stages run at 4x the sample rate through polyphase IIR halfband filters (images and aliases
+  down ~100 to 140 dB), and every curve is antiderivative-antialiased, so even Rust's hard fuzz and Wire's folder stay
+  free of the inharmonic "fizz" cheap distortion has. Aliased energy relative to the wanted harmonics, sine at full
+  drive: Velvet -67 to -92 dB (was -23 to -80), Rust -52 to -87 dB (was -19 to -54), Wire -72 to -85 dB (was -24 to
+  -30), all three in series -64 to -74 dB (was -18 to -29). Each stage holds its level as you turn it up (it changes
+  tone, not loudness). Route changes dip the drive for 8 ms instead of jumping.
+- **Doubler**: two "second takes" whose pitch (around the Detune), timing (around Dbl Time) and level wander slowly
+  and independently, each with a slightly different tone. Pitch shifting uses three overlapping Hann windows with
+  cubic reads, so there is no level pumping.
+- **Chorus**: three taps with sine sweeps carrying a little random drift, band-limited 120 Hz to 9 kHz like a
+  bucket-brigade chorus.
+- **Echo**: cubic-interpolated tape delay with wow (Wobble) plus a little flutter; every repeat passes the tone filters,
+  a soft tape ceiling and a short allpass that blurs it a bit more, so repeats age like tape. Mode changes dip the
+  returns for 5 ms.
+- **Crypt**: predelay, a 120 Hz high pass and a soft 10 kHz top, an 8-channel 4-step diffuser, a 16-line body network
+  and a 16-line Dark Tail network (both with modulated cubic reads and shelving absorption, so Decay is the real decay
+  time at every Size). Echo density is full within 10 ms (the old design was grainy for the first ~100 ms). With Dark
+  Tail at 100 the tail's spectral centre falls from ~3.2 kHz (first half second) to ~390 Hz (2 to 3 s): it sinks.
+  Freeze holds the sound without growing (it darkens very slowly). 60 s runs with every feedback at maximum
+  (Abyss 100, Decay 20, Echo feedback 95) decay away with no runaway, NaN or clipping.
+- **Throw** opens its returns over ~10 ms, and the doubler and chorus keep their delay lines filled, so switching any
+  of them on no longer clicks.
+- **Mix**: the dry signal runs through the same oversampling filters as the voice, so partial Mix never combs.
 
 ## Pages
 
@@ -113,9 +143,11 @@ MPC Sample (Knob FX): knobs Drive (Velvet), Echo, Crypt; with SHIFT, Double, Dar
 
 ## CPU
 
-Offline, on one desktop core (Xeon 2.3 GHz), a 10 s render costs 1.2 to 2.0% of real time per program and 2.6% with
-every section at maximum. Expect several times that on the Live III's fast cores; it has not been benchmarked on a
-device. Sections that are off (mix at 0, no throw, no tail left) are skipped.
+Offline, on one desktop core (Xeon 2.3 GHz): about 4.5% of real time with the default program and 7.2% with every
+section at maximum (the 0.1.0 engine was 1.1% and 2.4%). The extra goes to 4x oversampling, two 16-line reverb
+networks and cubic interpolation everywhere. Expect very roughly 2x that on the Live III's fast (A76) cores and more on
+its slow ones; not yet benchmarked on a device (`tools/bench.sh`). Echo and Crypt are skipped while off (mix at 0, no
+throw, no tail left); the drive and the ghosts always run so nothing clicks when they come in.
 
 ## Check on the device (not done yet)
 
@@ -146,7 +178,15 @@ Colours live in `PALETTE` at the top of `make_skin.py`.
 
 ## Credits and licence
 
-MIT, like the rest of this repository. All DSP is written for this plugin (textbook structures: TPT filters,
-Hadamard feedback delay networks, Schroeder allpass diffusers, a two-tap crossfading pitch shifter), using the
-MPC Plugin SDK's framework (MIT). The art is drawn from code in `tools/make_skin.py`, including an original pixel
+MIT, like the rest of this repository. All DSP is written for this plugin, using the MPC Plugin SDK's framework (MIT).
+No third-party code is copied; the algorithms come from the public literature:
+
+- TPT (zero-delay feedback) one-pole and state-variable filters: V. Zavalishin, *The Art of VA Filter Design*.
+- Antiderivative antialiasing: J. Parker, V. Zavalishin, E. Le Bivic, "Reducing the aliasing of nonlinear waveshaping
+  using continuous-time convolution", DAFx 2016 (and J. Chowdhury's ADAA notes).
+- Polyphase IIR halfband oversampling filters: the two-allpass-chain structure (Valenzuela & Constantinides), as used by
+  L. de Soras' HIIR library; our coefficients were designed for this plugin.
+- Feedback delay network with per-line absorption: J.-M. Jot and A. Chaigne, AES 1991.
+- Multichannel diffuser (delay, shuffle, Hadamard): G. Luff, "Let's Write a Reverb", Signalsmith Audio, 2021.
+- Delay-line pitch shifting with overlapping windows (doubler, Abyss): standard technique. The art is drawn from code in `tools/make_skin.py`, including an original pixel
 font. Colours and motifs follow Velvet Static; none of its code or bitmaps (GPL-3.0) are used.

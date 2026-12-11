@@ -419,7 +419,7 @@ private:
         make("Stage Throw", {{kVelDrive, 25}, {kDouble, 20}, {kEchoMix, 0}, {kEchoSync, 1 + 7}, {kFeedback, 45},
                              {kCryptMix, 12}, {kThrowDest, 2}, {kHauntMode, 1}, {kHauntRate, 0.25f}});
         make("Broken Megaphone", {{kRoute, 2}, {kVelDrive, 50}, {kRustDrive, 55}, {kWireDrive, 70}, {kDriveMix, 100},
-                                  {kLowCut, 250}, {kRustLevel, -5}, {kWireLevel, -5}, {kEchoMix, 20}, {kEchoMode, 0}, {kCryptMix, 10}});
+                                  {kLowCut, 250}, {kRustLevel, 2}, {kWireLevel, 2}, {kEchoMix, 20}, {kEchoMode, 0}, {kCryptMix, 10}});
         make("Abyss Hymn", {{kVelDrive, 10}, {kDouble, 40}, {kCryptMix, 55}, {kSize, 100}, {kDecay, 14.0f},
                             {kDarkTail, 100}, {kAbyss, 70}, {kDamping, 60}, {kHauntMode, 1}, {kHauntRate, 0.04f}});
         make("Clean Voice", {{kVelDrive, 0}, {kDriveMix, 0}, {kCryptMix, 0}});
