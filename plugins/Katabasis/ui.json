@@ -252,6 +252,39 @@
           "widget": "knob"
         }
       ]
+    },
+    {
+      "name": "PAN",
+      "controls": [
+        {
+          "param": "Auto Pan",
+          "widget": "knob"
+        },
+        {
+          "param": "Pan Phase",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Pan Sync",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Pan Rate",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Pan Depth",
+          "widget": "knob"
+        }
+      ]
     }
   ],
   "style": {

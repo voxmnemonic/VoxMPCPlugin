@@ -10,7 +10,9 @@
 //   HAUNT moves the four wet returns around the field; the dry voice stays centred.
 //   THROW opens the echo and/or crypt send fully while it is on; the tail it
 //   threw keeps ringing at that level after release.
-//   voice + returns -> global Mix against the raw input -> Output -> soft ceiling.
+//   voice + returns -> global Mix against the raw input -> AUTO PAN -> Output -> soft ceiling.
+//   AUTO PAN swings everything (dry voice included) left/right with an LFO,
+//   free in Hz or locked to the tempo (kb_pan.h).
 //
 // The EYE page is driven by read-only parameters (48..59) that a worker thread
 // updates ~15 times a second from levels the audio thread measures.
@@ -23,6 +25,7 @@
 #include "kb_drive.h"
 #include "kb_space.h"
 #include "kb_views.h"
+#include "kb_pan.h"
 
 #include <atomic>
 #include <chrono>
@@ -46,12 +49,14 @@ enum P
     kEyeBand1, kEyeBand2, kEyeBand3, kEyeBand4, kEyeBand5,
     // Read-only page pictures and EYE omens (kb_views.h).
     kViewDrive, kViewGhosts, kViewEcho, kViewCrypt, kViewHaunt, kEyeOmen,
+    // 0.2.0: AUTO PAN (appended after the read-only block; order is permanent).
+    kPanMode, kPanSync, kPanRate, kPanDepth, kPanPhase,
     kNumParams
 };
 constexpr int kFirstReadout = kEyeInL;
 constexpr int kNumReadouts = kEyeBand5 - kFirstReadout + 1;
 constexpr int kFirstView = kViewDrive;
-constexpr int kNumViews = kNumParams - kFirstView;   // 5 page views + the omen
+constexpr int kNumViews = kEyeOmen - kFirstView + 1;   // 5 page views + the omen
 
 inline float dbToGain(float db) { return std::pow(10.0f, db * 0.05f); }
 
@@ -136,6 +141,16 @@ public:
             addParam(p);
         }
 
+        addParam(choiceParam("pan_mode", "Auto Pan", {"Off", "Sine", "Triangle", "Square", "Random"}, 0));
+        {
+            std::vector<std::string> sync = {"Free"};
+            for (const std::string& d : dsp::divisionNames()) sync.push_back(d);
+            addParam(choiceParam("pan_sync", "Pan Sync", sync, 0));
+        }
+        addParam(logParam("pan_rate", "Pan Rate", 0.05f, 10.0f, 0.5f, "Hz", 2));
+        addParam(floatParam("pan_depth", "Pan Depth", 0.0f, 100.0f, 100.0f, "%", 0));
+        addParam(floatParam("pan_phase", "Pan Phase", 0.0f, 360.0f, 0.0f, "deg", 0));
+
         addPrograms();
         for (int i = 0; i < kNumReadouts; ++i) { meter_[i].store(0.0f); told_[i] = -1; }
         for (int i = 0; i < kNumViews; ++i) toldView_[i] = -1;
@@ -160,6 +175,7 @@ public:
         echo_.prepare(sampleRate);
         crypt_.prepare(sampleRate);
         haunt_.prepare(sampleRate);
+        pan_.prepare(sampleRate);
         eye_.prepare(sampleRate);
         envAtk_ = 1.0f - std::exp(-1.0f / (0.003f * sr_));
         envRel_ = 1.0f - std::exp(-1.0f / (0.25f * sr_));
@@ -168,7 +184,7 @@ public:
 
     void reset() override
     {
-        drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); haunt_.reset(); eye_.reset();
+        drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); haunt_.reset(); pan_.reset(); eye_.reset();
         for (auto& b : lowCut_) b.reset();
         env_ = 0.0f; onsetArmed_ = true;
         echoHold_ = cryptHold_ = 0.0f;
@@ -214,6 +230,23 @@ public:
         cs.mod = get(kCryptMod) * 0.01f; cs.width = get(kCryptWidth) * 0.01f; cs.freeze = getBool(kFreeze);
         crypt_.setup(cs);
         haunt_.setup(getInt(kHauntMode), get(kHauntRate), get(kHauntDepth) * 0.01f, get(kHauntSpread) * 0.01f);
+
+        {   // AUTO PAN
+            const int psync = getInt(kPanSync);
+            const float phOff = get(kPanPhase) / 360.0f;
+            float hz = get(kPanRate);
+            if (psync > 0)
+            {
+                const float beats = mpc::dsp::divisionBeats(psync - 1);
+                hz = (float)(ctx.transport.bpm / 60.0) / std::max(beats, 1e-3f);
+            }
+            pan_.setup(getInt(kPanMode), hz, get(kPanDepth) * 0.01f, phOff);
+            if (psync > 0 && ctx.transport.playing && ctx.transport.ppqValid)
+            {
+                const double cyc = ctx.transport.ppqPos / (double)mpc::dsp::divisionBeats(psync - 1);
+                pan_.lockTo(cyc - std::floor(cyc));
+            }
+        }
 
         const bool throwing = getBool(kThrow);
         const int dest = getInt(kThrowDest);
@@ -302,6 +335,7 @@ public:
             drive_.alignDry(dryL, dryR);
             outL = (dryL + (outL - dryL) * sm_.mix) * sm_.out;
             outR = (dryR + (outR - dryR) * sm_.mix) * sm_.out;
+            pan_.process(outL, outR);
             outL = ceiling(outL); outR = ceiling(outR);
             if (eyeOn) eye_.process(inL, inR, outL, outR);
             ctx.outputs[0][i] = outL;
@@ -431,7 +465,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 100;         // 0.1.0
+        info.version      = 200;         // 0.2.0
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -447,6 +481,7 @@ private:
     kb::Echo echo_;
     kb::Crypt crypt_;
     kb::Haunt haunt_;
+    kb::AutoPan pan_;
     kb::Eye eye_;
     Targets sm_;
     float env_ = 0.0f, envAtk_ = 0.1f, envRel_ = 0.001f;

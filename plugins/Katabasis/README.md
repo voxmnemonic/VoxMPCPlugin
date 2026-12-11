@@ -2,13 +2,14 @@
 
 A vocal performance effect for the Akai MPC (Live III and other MPC OS 3.10.1+ standalones), by Vox (VOXTECH).
 Three layers of drive that feed each other or run in parallel, a doubler, a chorus, an echo, a reverb whose
-tail sinks darker and lower as it decays, and a stereo motion engine for throwing the voice around a room on stage.
+tail sinks darker and lower as it decays, a stereo motion engine for throwing the voice around a room on stage, and an auto pan that swings the whole
+signal between the speakers.
 The look follows Vox's [Velvet Static](https://github.com/voxmnemonic/velvet-static): oxblood curtains, bone pixel type,
 scanlines, fire and blue tear light.
 
 ![pages](docs/preview/all-pages.png)
 
-**Status: 0.1.0. Loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
+**Status: 0.2.0 (adds AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
 The sound was checked offline with a synthetic voice and test signals (aliasing, reverb decay and echo density, 60 s
 stability runs, clicks when switching things); see "Sound engine" below for the numbers.
 See "Check on the device" below for what is still to check.
@@ -23,7 +24,8 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Ser
    voice --> CRYPT (8x4 diffuser -> 16-line body FDN -> 16-line Dark Tail FDN; Abyss octave descent; Freeze)
    HAUNT moves the four wet returns around the field; the dry voice stays centred for the PA.
    THROW opens the Echo and/or Crypt send fully while it is on; what it threw keeps ringing after release.
-   voice + returns -> Mix (against the raw input, phase-aligned) -> Output -> soft ceiling at 0 dBFS
+   voice + returns -> Mix (against the raw input, phase-aligned) -> AUTO PAN -> Output -> soft ceiling at 0 dBFS
+   AUTO PAN swings everything, dry voice included, left and right with an LFO.
 ```
 
 - **Velvet**: warm biased sigmoid saturation (even harmonics, a softer knee than tanh), tone from dark to open.
@@ -36,6 +38,13 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Ser
 - **Haunt** modes: Orbit (the returns circle the room), Swarm (they jump to random places), Breathe (width follows
   how loud you sing) and Flicker (the wet sound stutters between sides). Spread sets how independently the four
   returns move.
+- **Auto Pan** (PAN page): an LFO pans the whole output, dry voice and every return, unlike Haunt, which only moves
+  the wet returns. Shapes: Sine, Triangle, Square (with a ~4 ms ramp so it doesn't click) and Random (a smooth glide
+  to a new place every cycle). Pan Sync locks the rate to the MPC tempo (1/64 to 2 bars); while the sequence plays,
+  the sweep follows the song position, so it lands on the same beat every pass. Free runs at Pan Rate (0.05 to 10 Hz).
+  Pan Depth sets how far it swings; Pan Phase sets where in the cycle it starts (0 = hard left, 180 = hard right).
+  The pan law keeps a mono voice at constant power, and folds the far channel into the near one so a stereo reverb
+  moves with the voice instead of half of it disappearing.
 
 ## Sound engine
 
@@ -75,6 +84,7 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
 | ECHO | Echo mix, sync, time, feedback; tone, wobble, duck, mode |
 | CRYPT | Crypt mix, size, decay, predelay; damping, Dark Tail, Abyss, modulation; width, Freeze |
 | HAUNT | Haunt mode, rate, depth, spread; Throw, Throw To; Eye on/off |
+| PAN | Auto Pan shape, Pan Sync, Pan Rate, Pan Depth; Pan Phase |
 
 Every page lays its controls out in columns of four, one Q-Link column each.
 
@@ -135,7 +145,11 @@ The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT 
 | 16 | Detune (0..30 ct) | 30 | Echo Mode (Straight, Ping-Pong, Scatter, Rise) | 55-59 | Eye Band 1-5 (read-only) |
 | 17 | Dbl Time (5..40 ms) | 31 | Crypt (mix) | 60-64 | View Drive, Ghosts, Echo, Crypt, Haunt (read-only) |
 | 18 | Dbl Width | 32-35 | Size, Decay (0.3..20 s), Predelay (0..250 ms), Damping | 65 | Eye Omen (read-only) |
-| 19 | Chorus (mix) | 36-39 | Dark Tail, Abyss, Crypt Mod, Crypt Width | | |
+| 19 | Chorus (mix) | 36-39 | Dark Tail, Abyss, Crypt Mod, Crypt Width | 66 | Auto Pan (Off, Sine, Triangle, Square, Random) |
+| | | | | 67 | Pan Sync (Free, 1/64..2/1) |
+| | | | | 68 | Pan Rate (0.05..10 Hz) |
+| | | | | 69 | Pan Depth |
+| | | | | 70 | Pan Phase (0..360 deg) |
 
 Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice.
 
