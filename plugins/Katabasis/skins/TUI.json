@@ -1569,7 +1569,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "240 208 800 56"
+        "bounds": "240 168 800 56"
        }
       },
       {
@@ -1602,7 +1602,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "320 60 640 48"
+        "bounds": "320 36 640 48"
        }
       },
       {
@@ -1635,7 +1635,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "580 192 120 160"
+        "bounds": "580 152 120 160"
        }
       },
       {
@@ -1668,7 +1668,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "580 172 120 36"
+        "bounds": "580 132 120 36"
        }
       },
       {
@@ -1701,7 +1701,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "360 392 104 104"
+        "bounds": "360 352 104 104"
        }
       },
       {
@@ -1734,7 +1734,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "480 392 104 104"
+        "bounds": "480 352 104 104"
        }
       },
       {
@@ -1767,7 +1767,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "588 392 104 104"
+        "bounds": "588 352 104 104"
        }
       },
       {
@@ -1800,7 +1800,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "696 392 104 104"
+        "bounds": "696 352 104 104"
        }
       },
       {
@@ -1833,7 +1833,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "816 392 104 104"
+        "bounds": "816 352 104 104"
        }
       },
       {
@@ -1841,24 +1841,24 @@
        "componentData": {
         "version": 1,
         "name": "meter eye in l",
-        "type": "Meter",
+        "type": "Image",
         "data": {
-         "version": 3,
-         "direction": "Up",
-         "invert": false,
-         "inactiveImage": "meter_off.png",
-         "peakImage": "meter_lit.png",
-         "rmsImage": "meter_lit.png",
-         "peakHandle": "Parameter 48",
-         "rmsHandle": "Parameter 48",
-         "peakHoldHandle": "Hold/Parameter 48",
-         "peakHoldSize": 8,
-         "peakHoldColour": "ffe8dcc0"
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "eye_meter.png",
+         "numFrames": 32,
+         "handleName": "Data"
         }
        },
        "handle remapping": {
         "version": 1,
-        "map": []
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 48"
+         }
+        ]
        },
        "bounds": {
         "version": 1,
@@ -1866,7 +1866,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "68 112 20 316"
+        "bounds": "68 72 20 316"
        }
       },
       {
@@ -1874,24 +1874,24 @@
        "componentData": {
         "version": 1,
         "name": "meter eye in r",
-        "type": "Meter",
+        "type": "Image",
         "data": {
-         "version": 3,
-         "direction": "Up",
-         "invert": false,
-         "inactiveImage": "meter_off.png",
-         "peakImage": "meter_lit.png",
-         "rmsImage": "meter_lit.png",
-         "peakHandle": "Parameter 49",
-         "rmsHandle": "Parameter 49",
-         "peakHoldHandle": "Hold/Parameter 49",
-         "peakHoldSize": 8,
-         "peakHoldColour": "ffe8dcc0"
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "eye_meter.png",
+         "numFrames": 32,
+         "handleName": "Data"
         }
        },
        "handle remapping": {
         "version": 1,
-        "map": []
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 49"
+         }
+        ]
        },
        "bounds": {
         "version": 1,
@@ -1899,7 +1899,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "100 112 20 316"
+        "bounds": "100 72 20 316"
        }
       },
       {
@@ -1907,24 +1907,24 @@
        "componentData": {
         "version": 1,
         "name": "meter eye out l",
-        "type": "Meter",
+        "type": "Image",
         "data": {
-         "version": 3,
-         "direction": "Up",
-         "invert": false,
-         "inactiveImage": "meter_off.png",
-         "peakImage": "meter_lit.png",
-         "rmsImage": "meter_lit.png",
-         "peakHandle": "Parameter 50",
-         "rmsHandle": "Parameter 50",
-         "peakHoldHandle": "Hold/Parameter 50",
-         "peakHoldSize": 8,
-         "peakHoldColour": "ffe8dcc0"
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "eye_meter.png",
+         "numFrames": 32,
+         "handleName": "Data"
         }
        },
        "handle remapping": {
         "version": 1,
-        "map": []
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 50"
+         }
+        ]
        },
        "bounds": {
         "version": 1,
@@ -1932,7 +1932,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "1164 112 20 316"
+        "bounds": "1164 72 20 316"
        }
       },
       {
@@ -1940,24 +1940,24 @@
        "componentData": {
         "version": 1,
         "name": "meter eye out r",
-        "type": "Meter",
+        "type": "Image",
         "data": {
-         "version": 3,
-         "direction": "Up",
-         "invert": false,
-         "inactiveImage": "meter_off.png",
-         "peakImage": "meter_lit.png",
-         "rmsImage": "meter_lit.png",
-         "peakHandle": "Parameter 51",
-         "rmsHandle": "Parameter 51",
-         "peakHoldHandle": "Hold/Parameter 51",
-         "peakHoldSize": 8,
-         "peakHoldColour": "ffe8dcc0"
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "eye_meter.png",
+         "numFrames": 32,
+         "handleName": "Data"
         }
        },
        "handle remapping": {
         "version": 1,
-        "map": []
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 51"
+         }
+        ]
        },
        "bounds": {
         "version": 1,
@@ -1965,7 +1965,238 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "1196 112 20 316"
+        "bounds": "1196 72 20 316"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_moth",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_moth.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "792 40 360 80"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_eyes",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_eyes.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "192 224 96 32"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_figure",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_figure.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "952 136 64 120"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_whisper_l",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_whisper_l.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "152 104 144 36"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_whisper_r",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_whisper_r.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "912 304 216 36"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_hand",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_hand.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "272 368 48 88"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "omen_bird",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "omen_bird.png",
+         "numFrames": 64,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 65"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "240 312 800 40"
        }
       },
       {
@@ -1994,7 +2225,7 @@
         "showWhenDataModelInvalid": "Hide",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "60 512 278 107"
+        "bounds": "60 470 278 107"
        }
       },
       {
@@ -2023,7 +2254,7 @@
         "showWhenDataModelInvalid": "Hide",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "356 512 278 107"
+        "bounds": "356 470 278 107"
        }
       },
       {
@@ -2052,7 +2283,7 @@
         "showWhenDataModelInvalid": "Hide",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "652 512 278 107"
+        "bounds": "652 470 278 107"
        }
       },
       {
@@ -2081,16 +2312,16 @@
         "showWhenDataModelInvalid": "Hide",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "948 512 278 107"
+        "bounds": "948 470 278 107"
        }
       }
      ]
     },
     "qlinkBoundsData": [
-     "55 507 288 117",
-     "351 507 288 117",
-     "647 507 288 117",
-     "943 507 288 117"
+     "55 465 288 117",
+     "351 465 288 117",
+     "647 465 288 117",
+     "943 465 288 117"
     ]
    },
    {
@@ -2141,6 +2372,72 @@
         "whenVisible": "Always",
         "boundsType": "Absolute",
         "bounds": "0 0 1280 628"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "view_drive",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "view_drive.png",
+         "numFrames": 36,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 60"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "60 476 720 112"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "view_route",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "view_route.png",
+         "numFrames": 3,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 4"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "810 476 416 112"
        }
       },
       {
@@ -2554,6 +2851,39 @@
        "version": 2,
        "componentData": {
         "version": 1,
+        "name": "view_ghosts",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "view_ghosts.png",
+         "numFrames": 25,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 61"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "684 150 512 320"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
         "name": "Double",
         "type": "faderUni",
         "data": {
@@ -2843,6 +3173,39 @@
        "version": 2,
        "componentData": {
         "version": 1,
+        "name": "view_echo",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "view_echo.png",
+         "numFrames": 32,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 62"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "714 160 448 288"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
         "name": "Echo",
         "type": "faderUni",
         "data": {
@@ -3126,6 +3489,39 @@
         "whenVisible": "Always",
         "boundsType": "Absolute",
         "bounds": "0 0 1280 628"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "view_crypt",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "view_crypt.png",
+         "numFrames": 36,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 63"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "948 80 288 312"
        }
       },
       {
@@ -3474,6 +3870,39 @@
         "whenVisible": "Always",
         "boundsType": "Absolute",
         "bounds": "0 0 1280 628"
+       }
+      },
+      {
+       "version": 2,
+       "componentData": {
+        "version": 1,
+        "name": "view_haunt",
+        "type": "Image",
+        "data": {
+         "version": 2,
+         "imageType": "FilmStrip",
+         "colour": "0",
+         "image": "view_haunt.png",
+         "numFrames": 30,
+         "handleName": "Data"
+        }
+       },
+       "handle remapping": {
+        "version": 1,
+        "map": [
+         {
+          "key": "Data",
+          "value": "Parameter 64"
+         }
+        ]
+       },
+       "bounds": {
+        "version": 1,
+        "acceptsHWFocus": "No",
+        "showWhenDataModelInvalid": "Show",
+        "whenVisible": "Always",
+        "boundsType": "Absolute",
+        "bounds": "716 236 448 240"
        }
       },
       {

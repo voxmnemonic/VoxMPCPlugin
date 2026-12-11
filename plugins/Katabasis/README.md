@@ -39,7 +39,7 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (2x oversampled; Series | P
 
 | Tab | Controls |
 |---|---|
-| EYE | The visualizer; Input, Mix, Output, Throw |
+| EYE | The visualizer and its omens; Input, Mix, Output, Throw (a row under the scene) |
 | DRIVE | Velvet, Rust, Wire (drive, tone, level each); Route, Drive Mix, Low Cut |
 | GHOSTS | Doubler (amount, detune, time, width); Chorus (mix, rate, depth, width) |
 | ECHO | Echo mix, sync, time, feedback; tone, wobble, duck, mode |
@@ -48,18 +48,42 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (2x oversampled; Series | P
 
 Every page lays its controls out in columns of four, one Q-Link column each.
 
+### Page pictures
+
+Each effect page has a small picture that redraws as you turn its knobs:
+
+| Page | Picture | Follows |
+|---|---|---|
+| DRIVE | A transfer curve and the waveform it makes, in the stage's colour (Velvet red, Rust orange, Wire blue, which throws sparks when pushed); beside it the route as a wiring diagram | the drive knob you touched last (12 steps each); Route |
+| GHOSTS | A choir of hooded doubles ("ONE MOUTH" up to "NINE MOUTHS") in a blue shimmer | Double (5 steps) x Chorus (5 steps) |
+| ECHO | The repeats as bars in L and R lanes, with a count ("6 RETURNS") | Echo Mode x Feedback (8 steps) |
+| CRYPT | A door in a velvet wall, darkness pouring from it ("SHALLOW" to "NO FLOOR") | Size (6 steps) x Dark Tail (6 steps) |
+| HAUNT | A figure and its wisps: still, orbiting, swarming, breathing or flickering side to side | Haunt mode x Haunt Depth (6 steps) |
+
+They are picture strips bound to read-only parameters 60-64 (`src/kb_views.h` picks the frame). They follow the knobs
+with or without audio and only redraw when a knob crosses a step.
+
+### Omens
+
+Every 45 to 120 seconds, while audio runs and **Eye** is on, one short event plays on the EYE page (never the same
+twice in a row, about 1.5 s each): a moth, red eyes opening in the dark, a pale second figure, a whisper ("DO NOT" ...
+"LOOK BACK"), a hand rising from the fire, a blue bird crossing. They are frames of one read-only parameter (65).
+
 ### The EYE visualizer
 
 A hooded figure stands on a stair that goes down into fire. Its eyes flare with the input level, blue tears run
 longer as the reverb tail grows, five flame columns are the spectrum (160, 420, 1100, 2800, 7000 Hz), a blue wisp
 drifts to where the sound sits in the stereo field, static spreads from the figure's sides with stereo width, and
-ladder meters show input and output.
+40-rung ladders show input and output. The controls sit in one row under the scene.
 
 How it works: the MPC gives plugins no drawing surface, so each moving part is a 32-frame picture strip tied to a
 read-only parameter (48 to 59). The audio thread measures levels; a worker thread reports them to the MPC about
-15 times a second, only while audio runs and only when a value moves a visible step. The meters use the `Meter`
-widget, which Open MPC verified on MPC OS 3.10.1. Picture strips that follow a value are the standard way skins move;
-these particular ones have not been seen on a device yet.
+15 times a second, only while audio runs and only when a value moves a visible step. The ladders are picture strips
+too: the first build used `Meter` widgets, which showed only their peak-hold marks on Vox's Live III. The flame strips
+were seen moving on the device (2026-12-11).
+
+Skin memory: the images total about 1 MB on disk and about 150 MB once decoded (4 bytes a pixel), most of it the page
+pictures. No strip is taller than 11,430 px (the knob strips; Open MPC warns that images over 16,384 px misdraw).
 
 Screen redraws cost the MPC's screen thread (Open MPC measured 25 to 55% of a core for one large strip at 15 fps).
 The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT page to stop all of it.
@@ -79,8 +103,8 @@ The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT 
 | 12-14 | Wire, Wire Tone, Wire Lvl | 28 | Wobble | 48-51 | Eye In L/R, Eye Out L/R (read-only) |
 | 15 | Double | 29 | Duck | 52-54 | Eye Pos, Eye Width, Eye Tail (read-only) |
 | 16 | Detune (0..30 ct) | 30 | Echo Mode (Straight, Ping-Pong, Scatter, Rise) | 55-59 | Eye Band 1-5 (read-only) |
-| 17 | Dbl Time (5..40 ms) | 31 | Crypt (mix) | | |
-| 18 | Dbl Width | 32-35 | Size, Decay (0.3..20 s), Predelay (0..250 ms), Damping | | |
+| 17 | Dbl Time (5..40 ms) | 31 | Crypt (mix) | 60-64 | View Drive, Ghosts, Echo, Crypt, Haunt (read-only) |
+| 18 | Dbl Width | 32-35 | Size, Decay (0.3..20 s), Predelay (0..250 ms), Damping | 65 | Eye Omen (read-only) |
 | 19 | Chorus (mix) | 36-39 | Dark Tail, Abyss, Crypt Mod, Crypt Width | | |
 
 Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice.
@@ -97,7 +121,11 @@ device. Sections that are off (mix at 0, no throw, no tail left) are skipped.
 
 - Every page loads and shows its art; captions on the switch segments are readable; Q-Link columns line up.
 - EYE: the eyes, tears, flames, wisp, static and meters move with a live voice, stop with silence, and **Eye** off stops them.
-  Watch for pad or audio hiccups while EYE is open.
+  Watch for pad or audio hiccups while EYE is open. The ladders fill from the bottom.
+- Each page picture changes as its knobs turn (DRIVE follows the last drive knob touched), and lands on the right frame
+  at both ends of each knob.
+- Leave EYE open with a voice for a few minutes: an omen should appear every minute or two.
+- Page changes stay quick (skin memory, see above).
 - The worker's value reports must not mark the project as changed or record automation (the readouts are flagged
   non-automatable).
 - Throw from a Q-Link: the echo/crypt tail keeps ringing after release.

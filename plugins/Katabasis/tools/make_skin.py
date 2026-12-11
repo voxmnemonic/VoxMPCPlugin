@@ -8,8 +8,11 @@
    knobs, pixel faders, ON/OFF chips, switch segments with their captions baked in
    (labels on top of buttons swallow taps on the MPC), and a wider-margin layout.
 3. Builds the EYE page: a hooded figure on a stair into fire, whose eyes, tears, flames,
-   wisp and static are film strips that follow the plugin's read-only Eye parameters,
-   plus four Meter widgets for input and output.
+   wisp, static and level ladders are film strips that follow the plugin's read-only Eye
+   parameters; six rare "omens" are frames of the Eye Omen parameter.
+3b. Draws a picture strip for each effect page (Drive curve + route, Ghosts choir, Echo
+   repeats, Crypt door, Haunt wisps) bound to the read-only View parameters. Frame
+   layouts must match src/kb_views.h (checked at run time).
 4. Writes everything to plugins/Katabasis/skins/ (the build copies that folder verbatim)
    and, with --preview, page previews to plugins/Katabasis/docs/preview/.
 
@@ -54,7 +57,7 @@ W, H = 1280, 628          # tab area
 PX = 4                    # art pixel size on page backgrounds
 MARGIN_X = 50             # first column's left edge
 PITCH = 296               # column pitch (controls are 278 wide)
-EYE_ROW_Y = 512           # the EYE page's single row of controls
+EYE_ROW_Y = 470           # the EYE page's single row of controls
 
 FOOTERS = {   # original lines, one per page
     "EYE": "IT WATCHES WHAT YOU SING.",
@@ -201,43 +204,6 @@ def hooded(img, cx, top, scale, shade_shift, alpha=255):
         px[ex, ey] = rgba(P["tear"][1] if shade_shift > 2 else P["tear"][0])
 
 
-def motif(img, name):
-    d = ImageDraw.Draw(img)
-    if name == "GHOSTS":      # the singer and two fading doubles
-        hooded(img, 205, 40, 1.1, 1)
-        hooded(img, 275, 40, 1.1, 1)
-        hooded(img, 240, 34, 1.3, 4)
-        text_px(img, 236 - text_w("ONE VOICE, THREE MOUTHS") // 2, 128, "ONE VOICE, THREE MOUTHS", rgba(P["bone"][0]))
-    elif name == "ECHO":      # a corridor of arches into the dark
-        for k in range(7):
-            w = 120 - k * 16; h = 110 - k * 14
-            x0 = 240 - w // 2; y0 = 18 + k * 7
-            d.rectangle([x0, y0, x0 + w, y0 + h], outline=rgba(P["v"][max(0, 7 - k)]))
-            d.arc([x0, y0 - w // 4, x0 + w, y0 + w // 4], 180, 360, fill=rgba(P["v"][max(0, 7 - k)]))
-        d.rectangle([236, 74, 244, 84], fill=rgba(P["void"]))
-        d.point((240, 79), fill=rgba(P["red"]))
-    elif name == "CRYPT":     # a narrow door and a stair that keeps going down
-        x0, x1 = 248, 296
-        d.rectangle([x0, 16, x1, 140], fill=rgba(P["void"]), outline=rgba(P["v"][3]))
-        for k in range(14):
-            y = 40 + k * 7
-            inset = k * 1
-            d.line([(x0 + 4 + inset, y), (x1 - 4 - inset, y)], fill=rgba(P["static"][1] if k < 5 else P["v"][max(0, 5 - k // 3)]))
-        text_px(img, 272 - text_w("DOWN") // 2, 24, "DOWN", rgba(P["red"]))
-    elif name == "HAUNT":     # a moth circling a dead bulb
-        cx, cy = 236, 60
-        d.line([(cx, 12), (cx, cy - 8)], fill=rgba(P["static"][1]))
-        d.ellipse([cx - 6, cy - 8, cx + 6, cy + 4], outline=rgba(P["bone"][0]), fill=rgba(P["void"]))
-        for a in range(0, 360, 30):
-            r = 34
-            x = cx + int(r * math.cos(math.radians(a))); y = cy + int(r * 0.55 * math.sin(math.radians(a)))
-            d.rectangle([x, y, x + 1, y], fill=rgba(P["v"][5]))
-        mx, my = cx + 30, cy + 14   # the moth (drawn at 2x)
-        for (dx, dy, c) in [(-3, -1, 1), (-2, -2, 2), (-2, -1, 2), (-1, 0, 3), (0, 0, 3), (0, 1, 3), (1, 0, 3), (2, -2, 2), (2, -1, 2), (3, -1, 1), (-2, 1, 1), (2, 1, 1)]:
-            d.rectangle([mx + 2 * dx, my + 2 * dy, mx + 2 * dx + 1, my + 2 * dy + 1], fill=rgba(P["bone"][c]))
-        text_px(img, cx - text_w("DO NOT LOOK AT THE LIGHT") // 2, 128, "DO NOT LOOK AT THE LIGHT", rgba(P["bone"][0]))
-
-
 def column_rules(img, n_cols):
     """Faint dotted velvet rules between control columns."""
     px = img.load()
@@ -250,8 +216,8 @@ def column_rules(img, n_cols):
 # The EYE scene: static parts on the background, moving parts as film strips
 # ---------------------------------------------------------------------------
 FIG_CX = LW // 2           # figure centre (low-res)
-FIG_TOP = 26
-EYE_Y = 47                 # eye line (low-res)
+FIG_TOP = 16
+EYE_Y = 37                 # eye line (low-res)
 EYE_DX = 5                 # eye offset from centre
 
 
@@ -261,17 +227,17 @@ def draw_stairs_and_fire(img):
     for i in range(36):
         t = i / 35
         half = int(70 - 40 * t)
-        d.line([(FIG_CX - half, 14 + i * 3), (FIG_CX + half, 14 + i * 3)], fill=rgba(P["void"]), width=1)
+        d.line([(FIG_CX - half, 8 + i * 3), (FIG_CX + half, 8 + i * 3)], fill=rgba(P["void"]), width=1)
     # stairs descending toward the viewer into the fire glow
     for k in range(9):
-        y = 78 + k * 5
+        y = 68 + k * 5
         half = 22 + k * 9
         col = P["static"][1] if k < 3 else P["bone"][0]
         d.rectangle([FIG_CX - half, y, FIG_CX + half, y], fill=rgba(col))
         d.rectangle([FIG_CX - half, y + 1, FIG_CX + half, y + 4], fill=rgba(P["static"][0]))
     # fire glow at the floor (static); the moving flames sit on top
-    for y in range(100, 124):
-        t = (y - 100) / 24
+    for y in range(90, 114):
+        t = (y - 90) / 24
         col = P["v"][int(2 + t * 6)]
         d.line([(30, y), (LW - 30, y)], fill=rgba(col))
 
@@ -280,8 +246,8 @@ def draw_figure(img):
     """An original hooded figure: tall cowl, empty face, folded hands."""
     px = img.load()
     cx = FIG_CX
-    for y in range(FIG_TOP, 96):
-        t = (y - FIG_TOP) / (96 - FIG_TOP)
+    for y in range(FIG_TOP, FIG_TOP + 70):
+        t = (y - FIG_TOP) / 70
         half = int(7 + 16 * t ** 0.8) if y > FIG_TOP + 6 else int(3 + (y - FIG_TOP))
         for x in range(cx - half, cx + half + 1):
             edge = abs(x - cx) / max(1, half)
@@ -299,7 +265,7 @@ def draw_figure(img):
             px[x, EYE_Y] = rgba(P["v"][4])
     # hands, bone
     for x in range(cx - 4, cx + 5):
-        px[x, 70] = rgba(P["bone"][1]); px[x, 71] = rgba(P["bone"][0])
+        px[x, 60] = rgba(P["bone"][1]); px[x, 61] = rgba(P["bone"][0])
 
 
 def eye_background(rnd):
@@ -309,9 +275,9 @@ def eye_background(rnd):
     # meter wells and captions
     d = ImageDraw.Draw(img)
     for x in (17, 25, LW - 29, LW - 21):
-        d.rectangle([x - 1, 28, x + 5, 107], fill=rgba(P["void"]), outline=rgba(P["v"][2]))
-    text_px(img, 16, 110, "IN", rgba(P["bone"][2]))
-    text_px(img, LW - 33, 110, "OUT", rgba(P["bone"][2]))
+        d.rectangle([x - 1, 17, x + 5, 97], fill=rgba(P["void"]), outline=rgba(P["v"][2]))
+    text_px(img, 16, 100, "IN", rgba(P["bone"][2]))
+    text_px(img, LW - 33, 100, "OUT", rgba(P["bone"][2]))
     return img
 
 
@@ -429,7 +395,7 @@ def wisp_frames():
                     col = P["flash"] if r == 0 else P["tear"][2] if r == 1 else P["tear"][1] if r == 2 else P["tear"][0]
                     px[x0 + dx, h // 2 + dy] = rgba(col, 255 if r < 3 else 150)
         frames.append(up(im, PX))
-    return frames, ((FIG_CX - w // 2) * PX, 15 * PX)
+    return frames, ((FIG_CX - w // 2) * PX, 9 * PX)
 
 
 def wings_frames():
@@ -449,24 +415,491 @@ def wings_frames():
                     if rnd.random() < p:
                         px[x, y] = rgba(P["static"][rnd.randrange(1, 4)], 200)
         frames.append(up(im, PX))
-    return frames, ((FIG_CX - w // 2) * PX, 52 * PX)
+    return frames, ((FIG_CX - w // 2) * PX, 42 * PX)
 
 
-def meter_images():
-    w, h = 20, 316        # full-scale pixels: 5 x 79 low-res
-    def ladder(lit):
+# ---------------------------------------------------------------------------
+# Page pictures: film strips bound to the read-only View parameters, plus the
+# EYE page's omens. Frame layouts must match src/kb_views.h (checked below).
+# ---------------------------------------------------------------------------
+VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 25, "View Echo": 32, "View Crypt": 36, "View Haunt": 30}
+OMEN_FRAMES = 64
+OMENS = [("moth", 1, 12), ("eyes", 13, 8), ("figure", 21, 10), ("whisper", 31, 12), ("hand", 43, 10), ("bird", 53, 11)]
+STAGES = ["VELVET", "RUST", "WIRE"]
+STAGE_COL = [(P["red"], P["v"][5]), (P["ember"], (110, 38, 10)), (P["tear"][2], P["tear"][0])]
+MOUTHS = ["ONE MOUTH", "THREE MOUTHS", "FIVE MOUTHS", "SEVEN MOUTHS", "NINE MOUTHS"]
+ECHO_MODES = ["STRAIGHT", "PING-PONG", "SCATTER", "RISE"]
+DEPTHS = ["SHALLOW", "COLD", "COLDER", "DEEP", "DEEPER", "NO FLOOR"]
+HAUNTS = ["STILL", "ORBIT", "SWARM", "BREATHE", "FLICKER"]
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def check_views_header():
+    """Fail loudly if kb_views.h and this script disagree on frame layouts."""
+    src = open(os.path.join(PROJ, "src", "kb_views.h")).read()
+    import re
+    c = {k: int(v) for k, v in re.findall(r"constexpr int (k\w+) = (\d+);", src)}
+    want = {"View Drive": 3 * c["kDriveLevels"], "View Ghosts": c["kGhostSteps"] ** 2, "View Echo": 4 * c["kEchoFb"],
+            "View Crypt": c["kCryptSteps"] ** 2, "View Haunt": 5 * c["kHauntDepth"]}
+    omens = [tuple(map(int, m)) for m in re.findall(r"\{(\d+), (\d+)\}", src.split("kOmens[6]")[1].split(";")[0])]
+    if want != VIEW_FRAMES or c["kOmenFrames"] != OMEN_FRAMES or omens != [(a, b) for _, a, b in OMENS]:
+        sys.exit("make_skin.py and src/kb_views.h disagree on view frame layouts")
+
+
+def dith(x, y, level):
+    return level * 16 > BAYER[y % 4][x % 4]
+
+
+def put(im, x, y, col, a=255):
+    if 0 <= x < im.width and 0 <= y < im.height:
+        im.putpixel((int(x), int(y)), rgba(col, a))
+
+
+def plate(w, h):
+    im = Image.new("RGBA", (w, h), rgba(P["void"]))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, w - 1, h - 1], outline=rgba(P["v"][2]))
+    for (x, y, sx, sy) in ((0, 0, 1, 1), (w - 1, 0, -1, 1), (0, h - 1, 1, -1), (w - 1, h - 1, -1, -1)):
+        for i in range(3):
+            put(im, x + sx * i, y, P["red"]); put(im, x, y + sy * i, P["red"])
+    return im
+
+
+def finish(im):
+    return scanlines(up(im, PX))
+
+
+def fold(x):
+    t = (x * 0.25 + 0.75) % 1.0
+    return 4 * abs(t - 0.5) - 1
+
+
+def stage_curve(s, x, d):
+    g = 1 + 23 * d * d
+    if s == 0:
+        return math.tanh(x * g + 0.2) - math.tanh(0.2)
+    if s == 1:
+        v = x * g
+        return 0.6 * (1.6 * v / (1 + abs(1.6 * v))) if v > 0 else math.tanh(v)
+    return fold(0.7 * (1 + 7 * d * d) * x)   # fewer folds than the DSP so the picture stays readable
+
+
+def drive_frames():
+    frames = []
+    w, h = 180, 28
+    for s in range(3):
+        hi, lo = STAGE_COL[s]
+        for k in range(12):
+            dv = k / 11
+            im = plate(w, h)
+            d = ImageDraw.Draw(im)
+            xs = [i / 40 * 2 - 1 for i in range(41)]
+            norm = max(1e-6, max(abs(stage_curve(s, x, dv)) for x in xs))
+            # transfer box
+            d.rectangle([2, 2, 25, 25], outline=rgba(P["v"][3]))
+            for i in range(3, 25, 2):
+                put(im, i, 13, P["v"][2]); put(im, 13, i, P["v"][2])
+            for i in range(3, 25):
+                put(im, i, 27 - i - 0, P["static"][0])
+            prev = None
+            for i in range(3, 25):
+                x = (i - 13.5) / 10.5
+                y = stage_curve(s, x, dv) / norm
+                py = int(round(13.5 - y * 10.5))
+                if prev is not None:
+                    for yy in range(min(prev, py), max(prev, py) + 1):
+                        put(im, i, yy, hi)
+                put(im, i, py, hi)
+                prev = py
+            # name and drive pips
+            text_px(im, 31, 2, STAGES[s], rgba(hi))
+            for p in range(12):
+                put(im, w - 52 + p * 4, 5, hi if p <= k and k > 0 else P["v"][2])
+                put(im, w - 51 + p * 4, 5, hi if p <= k and k > 0 else P["v"][2])
+            # input sine (dim) and what comes out (filled)
+            x0, x1, cy, amp = 31, w - 4, 18, 7
+            for x in range(x0, x1):
+                ph = (x - x0) / (x1 - x0) * 4 * math.pi
+                yi = int(round(cy - math.sin(ph) * amp * 0.9))
+                put(im, x, yi, P["v"][3])
+            prev = None
+            for x in range(x0, x1):
+                ph = (x - x0) / (x1 - x0) * 4 * math.pi
+                yv = stage_curve(s, 0.9 * math.sin(ph), dv) / norm
+                yo = int(round(cy - yv * amp))
+                for yy in range(min(cy, yo), max(cy, yo) + 1):
+                    if yy != yo and dith(x, yy, 0.45):
+                        put(im, x, yy, lo)
+                if prev is not None:
+                    for yy in range(min(prev, yo), max(prev, yo) + 1):
+                        put(im, x, yy, hi)
+                put(im, x, yo, hi)
+                prev = yo
+            if s == 2 and k >= 8:   # Wire throws sparks when pushed
+                rnd = random.Random(k)
+                for _ in range(k - 6):
+                    put(im, rnd.randrange(x0, x1), rnd.randrange(9, 27), P["flash"])
+            frames.append(finish(im))
+    return frames, (60, 476)
+
+
+def route_frames():
+    frames = []
+    w, h = 104, 28
+    for r in range(3):
+        im = plate(w, h)
+        d = ImageDraw.Draw(im)
+        wire = rgba(P["bone"][0])
+
+        def box(x, y0, s):
+            d.rectangle([x, y0, x + 8, y0 + 8], fill=rgba(P["void"]), outline=rgba(STAGE_COL[s][0]))
+            text_px(im, x + 2, y0 + 1, "VRW"[s], rgba(P["bone"][3]))
+
+        def hl(x0, x1, y):
+            d.line([(x0, y), (x1, y)], fill=wire)
+
+        def vl(x, y0, y1):
+            d.line([(x, y0), (x, y1)], fill=wire)
+        text_px(im, 2, 10, "IN", rgba(P["bone"][1]))
+        text_px(im, 84, 10, "OUT", rgba(P["bone"][1]))
+        if r == 0:      # series
+            hl(14, 21, 13); box(22, 9, 0); hl(31, 41, 13); box(42, 9, 1); hl(51, 61, 13); box(62, 9, 2); hl(71, 81, 13)
+        elif r == 1:    # parallel
+            hl(14, 24, 13); vl(24, 5, 23); vl(70, 5, 23); hl(70, 81, 13)
+            for s, y0 in enumerate((1, 10, 19)):
+                hl(24, 45, y0 + 4); box(46, y0, s); hl(55, 70, y0 + 4)
+        else:           # split: Velvet, then Rust and Wire side by side
+            hl(14, 21, 13); box(22, 9, 0); hl(31, 40, 13); vl(40, 8, 19); vl(70, 8, 19); hl(70, 81, 13)
+            for s, y0 in ((1, 4), (2, 15)):
+                hl(40, 47, y0 + 4); box(48, y0, s); hl(57, 70, y0 + 4)
+        frames.append(finish(im))
+    return frames, (810, 476)
+
+
+def ghost_frames():
+    frames = []
+    w, h = 128, 80
+    pairs = [(18, 0.8, 2), (33, 0.7, 1), (46, 0.6, 1), (57, 0.5, 0)]
+    for a in range(5):
+        for c in range(5):
+            im = plate(w, h)
+            d = ImageDraw.Draw(im)
+            for x in range(4, w - 4, 2):            # the floor
+                put(im, x, 66, P["v"][2])
+            for i in range(c * 2):                  # chorus: shimmer in the air
+                y0 = 16 + i * 6
+                amp = 0.6 + c * 0.7
+                for x in range(3, w - 3):
+                    y = int(round(y0 + amp * math.sin(x * 0.22 + i * 1.7)))
+                    if dith(x, y, 0.35 + 0.12 * c):
+                        put(im, x, y, P["tear"][0] if (x + i) % 5 else P["tear"][1])
+            for (off, sc, sh) in reversed(pairs[:a]):
+                for side in (-1, 1):
+                    cx = 64 + side * off
+                    top = 66 - int(60 * sc)
+                    if c:
+                        hooded(im, cx + side * (1 + c // 2), top, sc, 0, 110)
+                    hooded(im, cx, top, sc, sh)
+            hooded(im, 64, 66 - int(60 * 0.9), 0.9, 4)
+            if c >= 3:                              # glints in the shimmer
+                rnd = random.Random(a * 10 + c)
+                for _ in range(c * 3):
+                    put(im, rnd.randrange(6, w - 6), rnd.randrange(12, 60), P["tear"][2])
+            text_px(im, (w - text_w(MOUTHS[a])) // 2, 70, MOUTHS[a], rgba(P["bone"][1]))
+            frames.append(finish(im))
+    return frames, (684, 150)
+
+
+def echo_frames():
+    frames = []
+    w, h = 112, 72
+    for m in range(4):
+        for f in range(8):
+            im = plate(w, h)
+            fbr = 0.2 + 0.75 * f / 7
+            text_px(im, 12, 3, ECHO_MODES[m], rgba(P["red"]))
+            lanes = (32, 56)
+            text_px(im, 3, lanes[0] - 9, "L", rgba(P["bone"][0]))
+            text_px(im, 3, lanes[1] - 9, "R", rgba(P["bone"][0]))
+            for base in lanes:
+                for x in range(12, w - 3, 2):
+                    put(im, x, base, P["v"][2])
+
+            def bar(x, base, amp, col):
+                hh = int(round(amp * 16))
+                for y in range(base - hh, base):
+                    put(im, x, y, col); put(im, x + 1, y, col)
+                if amp > 0.3:
+                    put(im, x, base - hh, P["bone"][2]); put(im, x + 1, base - hh, P["bone"][2])
+            for base in lanes:
+                bar(13, base, 1.0, P["bone"][3])    # the voice itself
+            rnd = random.Random(m * 31 + f)
+            n, k, x = 0, 1, 20
+            while x < w - 5:
+                amp = fbr ** k
+                if amp < 0.06:
+                    break
+                col = P["red"] if k <= 1 else P["v"][max(3, 9 - k // 2)]
+                if m == 0:
+                    bar(x, lanes[0], amp, col); bar(x, lanes[1], amp, col)
+                elif m == 1:
+                    bar(x, lanes[k % 2], amp, col)
+                elif m == 2:
+                    jx = x + rnd.randrange(-2, 3)
+                    bar(jx, lanes[rnd.randrange(2)], amp * (0.6 + 0.4 * rnd.random()), col)
+                else:
+                    s = min(1.0, k / 6) * (1 if k % 2 else -1)
+                    bar(x, lanes[0], amp * (0.5 + 0.5 * s), col); bar(x, lanes[1], amp * (0.5 - 0.5 * s), col)
+                n += 1; k += 1; x += 6
+            cap = "NO RETURN" if n == 0 else ("1 RETURN" if n == 1 else "%d RETURNS" % n)
+            text_px(im, w - 4 - text_w(cap), 62, cap, rgba(P["bone"][1]))
+            frames.append(finish(im))
+    return frames, (714, 160)
+
+
+def crypt_frames():
+    frames = []
+    w, h = 72, 78        # 36 frames x 312 px stays under the 11430 px strip height proven on the device
+    cx = w // 2
+    for s in range(6):
+        for dk in range(6):
+            im = plate(w, h)
+            d = ImageDraw.Draw(im)
+            for y in range(11, 51):                 # velvet brick wall
+                for x in range(1, w - 1):
+                    row = (y - 11) // 4
+                    mortar = (y - 11) % 4 == 0 or (x + (row % 2) * 4) % 8 == 0
+                    put(im, x, y, P["v"][0] if mortar else P["v"][1 + (x * 7 + row * 3) % 3 // 2])
+            text_px(im, (w - text_w("DOWN")) // 2, 2, "DOWN", rgba(P["red"]))
+            dw = 10 + s * 5
+            x0, x1 = cx - dw // 2, cx + dw // 2
+            rad = dw // 2
+            yt = 30 + (5 - s) * 2
+            d.rectangle([x0, yt, x1, 50], fill=rgba(P["void"]))
+            d.pieslice([x0, yt - rad, x1, yt + rad], 180, 360, fill=rgba(P["void"]))
+            d.arc([x0 - 1, yt - rad - 1, x1 + 1, yt + rad + 1], 180, 360, fill=rgba(P["bone"][0]))
+            d.line([(x0 - 1, yt), (x0 - 1, 50)], fill=rgba(P["bone"][0]))
+            d.line([(x1 + 1, yt), (x1 + 1, 50)], fill=rgba(P["bone"][0]))
+            for k in range(3 + s * 2):              # stairs going away, getting darker
+                y = 48 - k * 3
+                half = dw // 2 - 1 - k
+                if y < yt - rad // 2 or half < 1:
+                    break
+                col = P["static"][1] if k < 2 else P["v"][max(0, 5 - k // 2)]
+                d.line([(cx - half, y), (cx + half, y)], fill=rgba(col))
+            for y in range(51, 70):                 # a lit floor, so the dark can be seen spilling over it
+                for x in range(1, w - 1):
+                    lv = 1 - (y - 51) / 19
+                    put(im, x, y, P["v"][3] if dith(x, y, lv) else P["v"][1])
+            L = dk * 4                                 # the dark tail, pouring down
+            for y in range(51, 51 + L):
+                t = (y - 51) / max(1, L)
+                half = dw // 2 + int(t * 12)
+                for x in range(cx - half, cx + half + 1):
+                    edge = abs(x - cx) / max(1, half)
+                    if dith(x, y, (1 - t ** 1.5) * (1.0 - 0.6 * edge)):
+                        put(im, x, y, P["void"])
+                    elif dith(x + 1, y, 0.25 * (1 - t)):
+                        put(im, x, y, P["v"][1])
+            if dk >= 3:
+                rnd = random.Random(s * 7 + dk)
+                for _ in range(dk * 2):
+                    put(im, rnd.randrange(cx - dw // 2, cx + dw // 2 + 1), rnd.randrange(52, 50 + L), P["tear"][0])
+            if dk == 5 and s == 5:                  # something looks back up
+                put(im, cx - 3, 62, P["red"]); put(im, cx + 3, 62, P["red"])
+            cap = DEPTHS[dk]
+            text_px(im, (w - text_w(cap)) // 2, 70, cap, rgba(P["bone"][1]))
+            frames.append(finish(im))
+    return frames, (948, 80)
+
+
+def haunt_frames():
+    frames = []
+    w, h = 112, 60
+    cx, cy = 56, 32
+    for m in range(5):
+        for k in range(6):
+            r = k / 5
+            im = plate(w, h)
+            d = ImageDraw.Draw(im)
+            text_px(im, 3, 2, HAUNTS[m], rgba(P["red"] if m else P["bone"][0]))
+            text_px(im, 3, 30, "L", rgba(P["bone"][0])); text_px(im, w - 8, 30, "R", rgba(P["bone"][0]))
+            for x in range(10, w - 10, 2):
+                put(im, x, 52, P["v"][2])
+            front = []
+
+            def wisp(x, y, size=1):
+                for dy in range(-size, size + 1):
+                    for dx in range(-size, size + 1):
+                        if abs(dx) + abs(dy) <= size:
+                            put(im, x + dx, y + dy, P["tear"][2] if dx == dy == 0 else P["tear"][1])
+            if m == 1:        # orbit
+                rx, ry = 14 + r * 34, 5 + r * 10
+                for a in range(0, 360, 12):
+                    put(im, cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a)), P["v"][3])
+                for a0 in (30, 150, 270):
+                    for t in range(6):
+                        a = math.radians(a0 - t * 9)
+                        pt = (int(cx + rx * math.cos(a)), int(cy + ry * math.sin(a)))
+                        (front if pt[1] >= cy else []).append(pt) if t == 0 else put(im, pt[0], pt[1], P["tear"][0])
+                        if t == 0 and pt[1] < cy:
+                            wisp(*pt)
+            elif m == 2:      # swarm
+                rnd = random.Random(k + 40)
+                for _ in range(3 + k * 3):
+                    a = rnd.random() * 2 * math.pi
+                    rr = (0.4 + 0.6 * rnd.random()) * (12 + r * 36)
+                    x, y = int(cx + rr * math.cos(a)), int(cy + rr * 0.4 * math.sin(a))
+                    put(im, x - 1, y, P["tear"][0]); put(im, x - 2, y + rnd.choice((-1, 0, 1)), P["tear"][0])
+                    put(im, x, y, P["tear"][2] if rnd.random() < 0.3 else P["tear"][1])
+            elif m == 3:      # breathe
+                for i in range(1 + k // 2):
+                    rr = 12 + i * 7 + r * 10
+                    box = [cx - rr, cy - rr * 0.8, cx + rr, cy + rr * 0.8]
+                    col = rgba(P["tear"][1] if i == 0 else P["tear"][0])
+                    d.arc(box, 140, 220, fill=col); d.arc(box, 320, 400, fill=col)
+            elif m == 4:      # flicker: it is here, then there
+                off = int(16 + r * 30)
+                for side in (-1, 1):
+                    ghost = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                    hooded(ghost, cx + side * off, 18, 0.55, 3)
+                    gp = ghost.load()
+                    for y in range(h):
+                        for x in range(w):
+                            if gp[x, y][3] and dith(x, y, 0.8):
+                                im.putpixel((x, y), gp[x, y])
+                    for y in range(8, 52, 3):
+                        if (y // 3 + side) % 3:
+                            put(im, cx + side * off, y, P["static"][2])
+            hooded(im, cx, 18, 0.55, 3 if m else 1)
+            for pt in front:
+                wisp(*pt)
+            frames.append(finish(im))
+    return frames, (716, 236)
+
+# --- EYE omens (transparent; each strip draws only its own frames) ---------
+
+
+def omen_strip(first, length, size, draw):
+    w, h = size
+    frames = []
+    for i in range(OMEN_FRAMES):
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        j = i - first
+        if 0 <= j < length:
+            draw(im, j)
+        frames.append(up(im, PX))
+    return frames
+
+
+MOTH = [["..#...#..", ".###.###.", "#########", ".#.###.#.", "....#...."],
+        [".........", "..##.##..", ".#######.", "#.#####.#", "....#...."]]
+BIRD = [["##.....##", ".##...##.", "..#####..", "...###...", "....#...."],
+        [".........", "....#....", "..#####..", ".##.#.##.", "##.....##"]]
+
+
+def sprite(im, x, y, rows, col, level=1.0):
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            if ch == "#" and dith(x + c, y + r, level):
+                put(im, x + c, y + r, col)
+
+
+def omen_layers():
+    """(name, param, frames, origin) for each omen strip."""
+    out = []
+    first = {n: (a, b) for n, a, b in OMENS}
+
+    def moth(im, j):
+        x = 78 - j * 7
+        y = 3 + int(j * 0.9 + math.sin(j * 1.7) * 2.5)
+        sprite(im, x, y, MOTH[j % 2], P["bone"][2], 1.0 if j < 10 else 0.5)
+    out.append(("omen_moth", omen_strip(*first["moth"], (90, 20), moth), (198 * PX, 10 * PX)))
+
+    def eyes(im, j):
+        lid = [0, 1, 2, 2, 2, 2, 1, 0][j]
+        look = 1 if j == 4 else 0
+        for ex in (4, 15):
+            if lid == 0:
+                put(im, ex, 4, P["v"][6]); put(im, ex + 1, 4, P["v"][6]); put(im, ex + 2, 4, P["v"][6])
+            else:
+                for dx in range(3):
+                    put(im, ex + dx, 4, P["red"])
+                    if lid == 2:
+                        put(im, ex + dx, 3, P["red"])
+                put(im, ex + 1 - look, 4 if lid == 1 else 3, P["flame"])
+    out.append(("omen_eyes", omen_strip(*first["eyes"], (24, 8), eyes), (48 * PX, 56 * PX)))
+
+    def figure(im, j):
+        level = [0.2, 0.4, 0.7, 1, 1, 1, 1, 0.7, 0.4, 0.15][j]
+        for y in range(30):
+            t = y / 29
+            half = int(1 + y * 0.8) if y < 5 else int(3 + 4 * t)
+            for x in range(8 - half, 8 + half + 1):
+                if dith(x, y, level):
+                    put(im, x, y, P["bone"][0] if abs(x - 8) < half else P["static"][1])
+        for y in range(5, 11):
+            for x in range(6, 11):
+                put(im, x, y, P["void"])
+        eye = P["flash"] if j == 5 else P["tear"][1]
+        if level >= 0.7:
+            put(im, 6, 7, eye); put(im, 10, 7, eye)
+    out.append(("omen_figure", omen_strip(*first["figure"], (16, 30), figure), (238 * PX, 34 * PX)))
+
+    def whisper(text, show):
+        def draw(im, j):
+            lv = show[j]
+            if lv:
+                small = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                text_px(small, 0, 1, text, rgba(P["bone"][2] if lv > 1 else P["bone"][0]))
+                sp = small.load()
+                for y in range(im.height):
+                    for x in range(im.width):
+                        if sp[x, y][3] and dith(x, y, 1.0 if lv > 1 else 0.6):
+                            im.putpixel((x, y), sp[x, y])
+        return draw
+    a, n = first["whisper"]
+    out.append(("omen_whisper_l", omen_strip(a, n, (36, 9), whisper("DO NOT", [1, 2, 0, 2, 2, 1, 0, 1, 0, 0, 0, 0])), (38 * PX, 26 * PX)))
+    out.append(("omen_whisper_r", omen_strip(a, n, (54, 9), whisper("LOOK BACK", [0, 0, 0, 0, 1, 2, 0, 2, 2, 2, 1, 0])), (228 * PX, 76 * PX)))
+
+    HAND = ["..#.#.#.#...", "..#.#.#.#...", "..#.#.#.#.#.", "..#######.#.", "..#########.", "..########..",
+            "..#######...", "...#####....", "...#####....", "...####.....", "...####.....", "...####.....",
+            "...####.....", "...####.....", "...####.....", "...####.....", "...####.....", "...####.....",
+            "...####.....", "...####.....", "...####.....", "...####....."]
+
+    def hand(im, j):
+        hgt = [3, 7, 11, 15, 18, 20, 20, 16, 9, 3][j]
+        top = 22 - hgt
+        for r in range(hgt):
+            row = HAND[r]
+            for c, ch in enumerate(row):
+                if ch == "#":
+                    edge = c == 0 or row[c - 1] != "#" or c == len(row) - 1 or row[c + 1] != "#" or r == 0
+                    put(im, c, top + r, P["ember"] if edge else P["v"][0])
+    out.append(("omen_hand", omen_strip(*first["hand"], (12, 22), hand), (68 * PX, 92 * PX)))
+
+    def bird(im, j):
+        sprite(im, 2 + j * 18, 2 + (j % 3 == 1), BIRD[j % 2], P["tear"][1])
+        put(im, 2 + j * 18 + 6, 4 + (j % 3 == 1), P["tear"][2])
+    out.append(("omen_bird", omen_strip(*first["bird"], (200, 10), bird), (60 * PX, 78 * PX)))
+    return out
+
+
+def meter_frames():
+    """A 40-rung ladder, lit from the bottom (one film strip shared by all four meters)."""
+    frames = []
+    for f in range(N_FRAMES):
+        t = f / (N_FRAMES - 1)
+        lit_from = 79 - int(round(t * 79))
         im = Image.new("RGBA", (5, 79), (0, 0, 0, 0))
-        px = im.load()
-        for y in range(79):
-            if y % 2 == 0:
-                for x in range(5):
-                    if lit:
-                        k = 1 - y / 78
-                        px[x, y] = rgba(P["flame"] if k > 0.9 else P["red"] if k > 0.7 else P["v"][8])
-                    else:
-                        px[x, y] = rgba(P["v"][1])
-        return up(im, PX)
-    return ladder(False), ladder(True)
+        for y in range(0, 79, 2):
+            k = 1 - y / 78
+            col = (P["flame"] if k > 0.9 else P["red"] if k > 0.7 else P["v"][8]) if y >= lit_from else P["v"][1]
+            for x in range(5):
+                im.putpixel((x, y), rgba(col))
+        frames.append(up(im, PX))
+    return frames
+
 
 # ---------------------------------------------------------------------------
 # Controls
@@ -583,6 +1016,7 @@ def build(sdk, preview):
     params_json = os.path.join(PROJ, "build", "params.json")
     if not os.path.isfile(params_json):
         sys.exit("build/params.json missing: run bash tools/build.sh \"plugins/Katabasis\" once first")
+    check_views_header()
     params = json.load(open(params_json))["params"]
     index = {p["name"]: i for i, p in enumerate(params)}
     pid = index
@@ -663,7 +1097,6 @@ def build(sdk, preview):
         else:
             bg = base_page(name, rnd)
             column_rules(bg, len(tab["qlinkBoundsData"]))
-            motif(bg, name)
         big = scanlines(up(bg, PX))
         bg_name = "bg_%s.png" % name.lower()
         save(big.convert("RGB"), bg_name)
@@ -672,8 +1105,7 @@ def build(sdk, preview):
             "unfocussed": {"version": 1, "colour": "ff000000", "image": ""}}
         layers = [entry("background", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": bg_name},
                         "0 0 %d %d" % (W, H))]
-        if eye:
-            layers += eye_layers(save, pid)
+        layers += eye_layers(save, pid) if eye else page_layers(name, save, pid)
         tab["componentDefinition"]["componentsData"] = layers + comps
         popped = [(L, L.pop("_preview", None)) for L in layers[1:]]
         if preview:
@@ -685,41 +1117,69 @@ def build(sdk, preview):
     if preview:
         write_previews(previews, params)
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
-    print("skins/ written: %d files, %.1f MB" % (len(os.listdir(OUT)), total / 1e6))
+    decoded = 0
+    for f in os.listdir(OUT):
+        if f.endswith(".png"):
+            with Image.open(os.path.join(OUT, f)) as im:
+                decoded += im.width * im.height * 4
+    print("skins/ written: %d files, %.1f MB on disk, %.0f MB decoded" % (len(os.listdir(OUT)), total / 1e6, decoded / 1e6))
+
+
+def film_entry(save, pid, name, frames, origin, param, saved=None):
+    """An Image FilmStrip layer bound to a parameter (frames laid out at their exact size)."""
+    if saved is None or name not in saved:
+        save(strip(frames), name)
+        if saved is not None:
+            saved.add(name)
+    w, h = frames[0].size
+    e = entry(name[:-4], "Image",
+              {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": name,
+               "numFrames": len(frames), "handleName": "Data"},
+              "%d %d %d %d" % (origin[0], origin[1], w, h),
+              remap=[{"key": "Data", "value": "Parameter %d" % pid[param]}])
+    e["_preview"] = (frames, origin)
+    return e
 
 
 def eye_layers(save, pid):
     layers = []
-
-    def film(name, frames, origin, param):
-        img = strip(frames)
-        save(img, name)
-        w, h = frames[0].size
-        layers.append(entry(name[:-4], "Image",
-                            {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": name,
-                             "numFrames": len(frames), "handleName": "Data"},
-                            "%d %d %d %d" % (origin[0], origin[1], w, h),
-                            remap=[{"key": "Data", "value": "Parameter %d" % pid[param]}]))
-        layers[-1]["_preview"] = (frames, origin)
-
+    film = lambda name, frames, origin, param: layers.append(film_entry(save, pid, name, frames, origin, param))
     f, o = wings_frames(); film("eye_wings.png", f, o, "Eye Width")
     f, o = wisp_frames(); film("eye_wisp.png", f, o, "Eye Pos")
     f, o = tears_frames(); film("eye_tears.png", f, o, "Eye Tail")
     f, o = eyes_frames(); film("eye_eyes.png", f, o, "Eye In L")
     xs = [FIG_CX - 70, FIG_CX - 40, FIG_CX - 13, FIG_CX + 14, FIG_CX + 44]
     for b in range(5):
-        film("eye_flame%d.png" % (b + 1), flame_frames(b + 1), ((xs[b]) * PX, 98 * PX), "Eye Band %d" % (b + 1))
-    off, lit = meter_images()
-    save(off, "meter_off.png"); save(lit, "meter_lit.png")
+        film("eye_flame%d.png" % (b + 1), flame_frames(b + 1), ((xs[b]) * PX, 88 * PX), "Eye Band %d" % (b + 1))
+    # Level ladders (film strips: Meter widgets showed only their peak-hold marks on the device).
+    mf = meter_frames()
+    saved = set()
     for (x, param) in ((17, "Eye In L"), (25, "Eye In R"), (LW - 29, "Eye Out L"), (LW - 21, "Eye Out R")):
-        h = "Parameter %d" % pid[param]
-        layers.append(entry("meter " + param.lower(), "Meter",
-                            {"version": 3, "direction": "Up", "invert": False, "inactiveImage": "meter_off.png",
-                             "peakImage": "meter_lit.png", "rmsImage": "meter_lit.png", "peakHandle": h, "rmsHandle": h,
-                             "peakHoldHandle": "Hold/" + h, "peakHoldSize": 8, "peakHoldColour": hexc(P["bone"][3])},
-                            "%d %d %d %d" % (x * PX, 28 * PX, off.width, off.height)))
-        layers[-1]["_preview"] = ("meter", off, lit, (x * PX, 28 * PX))
+        e = film_entry(save, pid, "eye_meter.png", mf, (x * PX, 18 * PX), param, saved)
+        e["componentData"]["name"] = "meter " + param.lower()
+        layers.append(e)
+    for name, frames, origin in omen_layers():
+        e = film_entry(save, pid, name + ".png", frames, origin, "Eye Omen")
+        e["_preview"] = ("omen",) + e["_preview"]
+        layers.append(e)
     return layers
+
+
+PAGE_VIEWS = {"DRIVE": [("view_drive.png", drive_frames, "View Drive"), ("view_route.png", route_frames, "Route")],
+              "GHOSTS": [("view_ghosts.png", ghost_frames, "View Ghosts")],
+              "ECHO": [("view_echo.png", echo_frames, "View Echo")],
+              "CRYPT": [("view_crypt.png", crypt_frames, "View Crypt")],
+              "HAUNT": [("view_haunt.png", haunt_frames, "View Haunt")]}
+
+
+def page_layers(name, save, pid):
+    out = []
+    for fname, fn, param in PAGE_VIEWS.get(name, []):
+        frames, origin = fn()
+        if param in VIEW_FRAMES and len(frames) != VIEW_FRAMES[param]:
+            sys.exit("%s: %d frames, expected %d" % (fname, len(frames), VIEW_FRAMES[param]))
+        out.append(film_entry(save, pid, fname, frames, origin, param))
+    return out
 
 
 def write_previews(previews, params):
@@ -730,24 +1190,25 @@ def write_previews(previews, params):
         f_name = ImageFont.truetype("DejaVuSans.ttf", 22); f_val = ImageFont.truetype("DejaVuSans.ttf", 26)
     except OSError:
         f_name = f_val = ImageFont.load_default()
-    sheet = []
+    sheet, omens, view_sheets, eye_page = [], [], [], None
     for name, big, layers, comps in previews:
         im = big.convert("RGBA").copy()
-        demo = {"eye_wings": 0.55, "eye_wisp": 0.7, "eye_tears": 0.6, "eye_eyes": 0.8}
+        demo = {"eye_wings": 0.55, "eye_wisp": 0.7, "eye_tears": 0.6, "eye_eyes": 0.8,
+                "meter eye in l": 0.62, "meter eye in r": 0.58, "meter eye out l": 0.74, "meter eye out r": 0.7,
+                "view_drive": 7 / 35, "view_route": 0.0, "view_ghosts": 13 / 24, "view_echo": 12 / 31,
+                "view_crypt": 21 / 35, "view_haunt": 9 / 29}
         for L, pv in layers:
             if pv is None:
                 continue
-            if pv[0] == "meter":
-                _, off, lit, (x, y) = pv
-                im.alpha_composite(off, (x, y))
-                lvl = 0.62 if x < 640 else 0.74
-                cut = int(off.height * (1 - lvl))
-                im.alpha_composite(lit.crop((0, cut, lit.width, lit.height)), (x, y + cut))
+            if pv[0] == "omen":
+                omens.append(pv[1:])
                 continue
             frames, origin = pv
             key = L["componentData"]["name"]
             t = demo.get(key, [0.45, 0.8, 0.95, 0.6, 0.35][int(key[-1]) - 1] if key.startswith("eye_flame") else 0.5)
-            im.alpha_composite(frames[int(t * (len(frames) - 1))], origin)
+            im.alpha_composite(frames[int(round(t * (len(frames) - 1)))], origin)
+            if key.startswith("view_"):
+                view_sheets.append((key, frames))
         d = ImageDraw.Draw(im)
         for c in comps:
             cd = c["componentData"]
@@ -782,11 +1243,35 @@ def write_previews(previews, params):
         full.alpha_composite(im, (0, 40))
         full.convert("RGB").save(os.path.join(pdir, "%s.png" % name.lower()))
         sheet.append(full)
+        if name == "EYE":
+            eye_page = im.copy()
     cols = 2
     s = Image.new("RGB", (W * cols // 2, (H + 40) * ((len(sheet) + 1) // cols) // 2))
     for i, im in enumerate(sheet):
         s.paste(im.convert("RGB").resize((W // 2, (H + 40) // 2)), ((i % cols) * W // 2, (i // cols) * (H + 40) // 2))
     s.save(os.path.join(pdir, "all-pages.png"))
+    # The omens: every event at its middle frame, on one EYE page (they never all appear at once).
+    if eye_page is not None:
+        om = eye_page.copy()
+        for frames, origin in omens:
+            lit = [i for i, f in enumerate(frames) if f.getbbox()]
+            om.alpha_composite(frames[lit[len(lit) // 2]], origin)
+        om.convert("RGB").save(os.path.join(pdir, "eye-omens.png"))
+    # Each page picture across its range: one row per view, up to 8 frames each.
+    rows = []
+    for key, frames in view_sheets:
+        pick = sorted(set(int(round(i * (len(frames) - 1) / 7)) for i in range(8))) if len(frames) > 8 else range(len(frames))
+        fw, fh = frames[0].size
+        row = Image.new("RGBA", (len(pick) * (fw // 2 + 8), fh // 2 + 8), rgba(P["black"]))
+        for n, i in enumerate(pick):
+            row.alpha_composite(frames[i].resize((fw // 2, fh // 2), Image.NEAREST), (n * (fw // 2 + 8) + 4, 4))
+        rows.append(row)
+    if rows:
+        vs = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows)))
+        y = 0
+        for r in rows:
+            vs.paste(r.convert("RGB"), (0, y)); y += r.height
+        vs.save(os.path.join(pdir, "views.png"))
     print("previews in", pdir)
 
 

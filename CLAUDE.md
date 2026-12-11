@@ -114,7 +114,14 @@ Release loop (per version):
 - The host discards plugin MIDI output; a sequencer must be an instrument that makes its own sound (or use an ALSA port, gcc build).
 - Don't use `mpc::contentPath()`/`pluginFolder()` in the zig build (static std::string segfault at dlclose); use
   `mpc::detail::computePluginFolder()`. Avoid static destructors generally.
-- `Meter` v3 works; `Plotter` draws nothing.
+- `Meter` v3 works for Open MPC, but in Katabasis 0.1.0 on Vox's Live III (2026-12-11) our four Meters showed only their
+  peak-hold marks, no ladder; we switched to Image FilmStrip ladders. Image FilmStrips bound to a read-only parameter
+  do animate on the Live III (Katabasis flames, 2026-12-11). `Plotter` draws nothing.
+- No skin image taller than 16384 px (Open MPC: misdraws); 11430 px knob strips are proven. Keep the frame count x height under that.
+- The focus frame of a selected control is drawn over its Q-Link rectangle and covers what sits under it: leave the rows
+  around controls (and the footer) clear. Katabasis's EYE row moved up from y 512 to 470 for this (2026-12-11).
+- A view value for an N-frame strip: send `(frame + 0.001) / (N - 1)` (clamped to 1), so the frame survives either
+  floor or round in the host (`kb_views.h`).
 - Live III: A55 cores 0-3 slow, A76 cores 4-7 fast; pin heavy worker threads with `reference/open-mpc/fast_cores.h`.
 - An edit screen with no tabs means `TUI.json` failed to parse: run `python3 ~/mpc-sdk/tools/validate.py plugins/<Name>`.
 
@@ -140,3 +147,7 @@ Release loop (per version):
 - 2026-12-11: Katabasis 0.1.0 (first build, from PR #1) installed by Vox from a USB copy into `VST2 Plugins`: loads on
   Vox's MPC Live III (MPC OS version not recorded). Sound, pages and EYE not yet reported. The visualizer thread now
   starts in prepare() rather than the constructor (defensive; the original also loaded).
+- 2026-12-11: Katabasis UI round 2 (Vox's photo): EYE controls moved up, Meter widgets replaced by FilmStrip ladders, page
+  pictures on DRIVE/GHOSTS/ECHO/CRYPT/HAUNT (read-only params 60-64) and six EYE omens (param 65). Skin about 150 MB
+  decoded. 0 errors, 0 warnings, host_sim PASS. Not yet on the device. The sound engine is reworked in a separate branch
+  (claude/project-thread-o8cf5k) with no parameter changes.
