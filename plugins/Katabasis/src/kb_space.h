@@ -1,52 +1,24 @@
-// Katabasis: the time-based effects. Doubler, Chorus, Echo, Crypt (reverb with the
-// Dark Tail), Haunt (stereo motion of the wet returns) and the Eye analyser.
+// Katabasis: the time-based effects. Doubler, Chorus, Echo, Crypt (kb_crypt.h,
+// the reverb with the Dark Tail), Haunt (stereo motion of the wet returns) and
+// the Eye analyser.
 // Everything allocates in prepare() only; process paths are allocation and lock free.
+// Every modulated delay read is cubic (Catmull-Rom) interpolated, so moving taps
+// keep their top end and don't add the grainy noise of linear reads.
 #pragma once
-#include "mpc_plugin.h"
-#include "dsp/math.h"
-#include "dsp/delay_line.h"
-#include "dsp/noise.h"
+#include "kb_dsp.h"
 #include "kb_drive.h"
+#include "kb_crypt.h"
 #include <cmath>
 
 namespace kb {
 
-using mpc::clamp;
-using mpc::dsp::DelayLine;
 using mpc::dsp::fastSin01;   // sin(2*pi*phase), phase in [0,1)
 
-inline float wrap01(float p) { return p - std::floor(p); }
-// Equal-power pan gains from a position in [-1,1], using the fast sine.
-inline void panGains(float p, float& gl, float& gr)
-{
-    const float t = (clamp(p, -1.0f, 1.0f) + 1.0f) * 0.125f;   // 0..0.25 of a cycle
-    gl = fastSin01(t + 0.25f);   // cos
-    gr = fastSin01(t);           // sin
-}
-
 // ---------------------------------------------------------------------------
-// Two-tap crossfading delay pitch shifter (doubler voices, Abyss octave-down).
-// ---------------------------------------------------------------------------
-struct PitchShifter
-{
-    DelayLine buf;
-    float phase = 0.0f, window = 2000.0f, ratio = 1.0f, base = 64.0f;
-    void prepare(int maxSamples) { buf.prepare(maxSamples); }
-    void reset() { buf.reset(); phase = 0.0f; }
-    float process(float x)
-    {
-        buf.write(x);
-        phase = wrap01(phase + (1.0f - ratio) / window);
-        const float p2 = wrap01(phase + 0.5f);
-        const float a = buf.readLinear(base + phase * window);
-        const float b = buf.readLinear(base + p2 * window);
-        const float ga = fastSin01(phase * 0.5f), gb = fastSin01(p2 * 0.5f);  // sin(pi*p): equal power pair
-        return a * ga + b * gb;
-    }
-};
-
-// ---------------------------------------------------------------------------
-// Doubler: two detuned, slightly late copies, one each side.
+// Doubler: two "second takes", one each side. Each is a micro pitch-shifted,
+// slightly late copy whose timing, pitch and level wander slowly and
+// independently (like a singer who can't sing it the same way twice), with its
+// own slightly different tone. Not a chorus: nothing cycles.
 // ---------------------------------------------------------------------------
 class Doubler
 {
@@ -54,48 +26,64 @@ public:
     void prepare(double sr)
     {
         sr_ = (float)sr;
-        for (auto& v : voice_) v.prepare((int)(sr * 0.1) + 8);
-        rng_.reseed(0x51A7u);
+        for (int v = 0; v < 2; ++v)
+        {
+            voice_[v].prepare((int)(sr * 0.12) + 16);
+            voice_[v].window = 0.03f * sr_;
+            timeDrift_[v].seed(0x51A7u + 17u * v);  timeDrift_[v].setRate(0.35f + 0.2f * v, sr_);
+            pitchDrift_[v].seed(0x9177u + 31u * v); pitchDrift_[v].setRate(0.6f + 0.25f * v, sr_);
+            levelDrift_[v].seed(0x1E4Eu + 7u * v);  levelDrift_[v].setRate(0.4f, sr_);
+            hp_[v].set(110.0f, sr_);
+            lp_[v].set(v == 0 ? 9500.0f : 7800.0f, sr_);
+        }
         reset();
     }
-    void reset() { for (auto& v : voice_) v.reset(); drift_[0] = drift_[1] = 0.0f; target_[0] = target_[1] = 0.0f; counter_ = 0; }
+    void reset() { for (int v = 0; v < 2; ++v) { voice_[v].reset(); hp_[v].reset(); lp_[v].reset(); } }
     void setup(float detuneCents, float timeMs)
     {
-        const float r = std::pow(2.0f, detuneCents / 1200.0f);
-        voice_[0].ratio = r; voice_[1].ratio = 1.0f / r;
-        voice_[0].window = voice_[1].window = 0.035f * sr_;
-        baseL_ = timeMs * 0.001f * sr_;
-        baseR_ = timeMs * 0.00137f * sr_;   // a different lag per side so they never phase-lock
+        cents_ = clamp(detuneCents, 0.0f, 40.0f);
+        const float half = 0.5f * voice_[0].window;
+        base_[0] = std::max(0.0015f * sr_, timeMs * 0.001f * sr_ - half);
+        base_[1] = std::max(0.0015f * sr_, timeMs * 0.00137f * sr_ - half);   // a different lag per side
     }
     void process(float mono, float& outL, float& outR)
     {
-        if (--counter_ <= 0)   // new drift targets ~3 times a second
+        float o[2];
+        for (int v = 0; v < 2; ++v)
         {
-            counter_ = (int)(sr_ * 0.31f);
-            target_[0] = rng_.nextBipolar() * 0.0012f * sr_;
-            target_[1] = rng_.nextBipolar() * 0.0012f * sr_;
+            const float c = (v == 0 ? 1.0f : -1.0f) * cents_ * (1.0f + 0.35f * pitchDrift_[v].next());
+            const float x = c * (0.693147f / 1200.0f);
+            voice_[v].ratio = 1.0f + x + 0.5f * x * x;                         // 2^(c/1200)
+            voice_[v].base = base_[v] + 0.0015f * sr_ * (1.0f + timeDrift_[v].next());
+            const float level = 1.0f + 0.12f * levelDrift_[v].next();
+            o[v] = lp_[v].lp(hp_[v].hp(voice_[v].process(mono))) * level;
         }
-        for (int i = 0; i < 2; ++i) drift_[i] += 0.00008f * (target_[i] - drift_[i]);
-        voice_[0].base = std::max(4.0f, baseL_ + drift_[0]);
-        voice_[1].base = std::max(4.0f, baseR_ + drift_[1]);
-        outL = voice_[0].process(mono);
-        outR = voice_[1].process(mono);
+        outL = o[0]; outR = o[1];
     }
 private:
     PitchShifter voice_[2];
-    mpc::dsp::Xorshift32 rng_;
-    float sr_ = 44100.0f, baseL_ = 800.0f, baseR_ = 1000.0f, drift_[2] = {0, 0}, target_[2] = {0, 0};
-    int counter_ = 0;
+    Drift timeDrift_[2], pitchDrift_[2], levelDrift_[2];
+    OnePole hp_[2], lp_[2];
+    float sr_ = 44100.0f, cents_ = 12.0f, base_[2] = {800.0f, 1000.0f};
 };
 
 // ---------------------------------------------------------------------------
-// Chorus: three modulated taps, left, centre and right.
+// Chorus: three modulated taps, left, centre and right. Each tap's sweep is a
+// sine with a little random drift in it, and the wet path is band-limited
+// (120 Hz .. 9 kHz) like a bucket-brigade chorus: lush, never metallic.
 // ---------------------------------------------------------------------------
 class Chorus
 {
 public:
-    void prepare(double sr) { sr_ = (float)sr; line_.prepare((int)(sr * 0.05) + 8); reset(); }
-    void reset() { line_.reset(); phase_ = 0.0f; }
+    void prepare(double sr)
+    {
+        sr_ = (float)sr; line_.prepare((int)(sr * 0.06) + 16);
+        for (int k = 0; k < 3; ++k) { drift_[k].seed(0xC40u + 101u * k); drift_[k].setRate(0.7f + 0.3f * k, sr_); }
+        hp_.set(120.0f, sr_);
+        for (int c = 0; c < 2; ++c) lp_[c].set(9000.0f, sr_);
+        reset();
+    }
+    void reset() { line_.reset(); phase_ = 0.0f; hp_.reset(); lp_[0].reset(); lp_[1].reset(); }
     void setup(float rateHz, float depth, float width)
     {
         inc_ = rateHz / sr_;
@@ -107,24 +95,29 @@ public:
     }
     void process(float mono, float& outL, float& outR)
     {
-        line_.write(mono);
+        line_.write(hp_.hp(mono));
         phase_ = wrap01(phase_ + inc_);
-        outL = outR = 0.0f;
+        float l = 0.0f, r = 0.0f;
         for (int k = 0; k < 3; ++k)
         {
-            const float m = 0.5f + 0.5f * fastSin01(wrap01(phase_ + k * 0.3333f));
-            const float y = line_.readLinear(base_ + depth_ * m + k * 0.0017f * sr_);
-            outL += y * g_[k][0]; outR += y * g_[k][1];
+            const float m = 0.5f + 0.5f * (0.85f * fastSin01(wrap01(phase_ + k * 0.3333f)) + 0.15f * drift_[k].next());
+            const float y = line_.hermite(base_ + depth_ * m + k * 0.0017f * sr_);
+            l += y * g_[k][0]; r += y * g_[k][1];
         }
-        outL *= 0.6f; outR *= 0.6f;
+        outL = lp_[0].lp(l) * 0.6f; outR = lp_[1].lp(r) * 0.6f;
     }
 private:
-    DelayLine line_;
+    Line line_;
+    Drift drift_[3];
+    OnePole hp_, lp_[2];
     float sr_ = 44100.0f, phase_ = 0.0f, inc_ = 0.0f, depth_ = 0.0f, base_ = 0.0f, g_[3][2] = {};
 };
 
 // ---------------------------------------------------------------------------
-// Echo: stereo delay with dark/tape feedback and four field modes.
+// Echo: stereo tape-style delay with four field modes. Each repeat passes the
+// tone filters, a soft tape ceiling and a short allpass that smears transients a
+// little more every time round, so repeats age and blur like tape instead of
+// staying digitally sharp. Time changes glide like a tape speed change.
 // ---------------------------------------------------------------------------
 struct EchoSettings { float timeSamples = 16000.0f; float feedback = 0.35f; float tone = 0.5f; float wobble = 0.1f; int mode = 1; };
 
@@ -135,23 +128,28 @@ public:
     {
         sr_ = (float)sr;
         maxDelay_ = (int)(sr * 4.2);
-        for (auto& l : line_) l.prepare(maxDelay_ + 8);
+        for (int c = 0; c < 2; ++c) { line_[c].prepare(maxDelay_ + 16); ap_[c].prepare((int)(sr * 0.01) + 8); }
+        apLen_[0] = (int)(0.0037f * sr_); apLen_[1] = (int)(0.0043f * sr_);
         rng_.reseed(0xEC40u);
+        flutter_.seed(0xF1u); flutter_.setRate(5.5f, sr_);
+        duckStep_ = 1.0f / (0.005f * sr_);
         reset();
     }
     void reset()
     {
-        for (int c = 0; c < 2; ++c) { line_[c].reset(); lp_[c].reset(); hp_[c].reset(); fbState_[c] = 0.0f; }
+        for (int c = 0; c < 2; ++c) { line_[c].reset(); ap_[c].reset(); lp_[c].reset(); hp_[c].reset(); }
         curTime_ = -1.0f; lfo_ = 0.0f; wobNoise_ = 0.0f; wobTarget_ = 0.0f; since_ = 0; pan_ = 0.0f; panTarget_ = 0.0f; rise_ = 0;
+        mode_ = set_.mode; duck_ = 1.0f;
     }
     void setup(const EchoSettings& s)
     {
         set_ = s;
-        target_ = clamp(s.timeSamples, 8.0f, (float)maxDelay_ - 4.0f);
+        target_ = clamp(s.timeSamples, 8.0f, (float)maxDelay_ - 8.0f);
         if (curTime_ < 0.0f) curTime_ = target_;
         for (int c = 0; c < 2; ++c) { lp_[c].set(1200.0f * std::pow(10.0f, s.tone), sr_); hp_[c].set(110.0f, sr_); }
         fb_ = clamp(s.feedback, 0.0f, 0.95f);
         wobDepth_ = clamp(s.wobble, 0.0f, 1.0f) * 0.0028f * sr_;
+        flutDepth_ = clamp(s.wobble, 0.0f, 1.0f) * 0.00012f * sr_;
     }
     // A new phrase (an onset at the input) restarts the Rise mode's spread.
     void onset() { rise_ = 0; }
@@ -162,27 +160,33 @@ public:
         lfo_ = wrap01(lfo_ + 0.6f / sr_);
         if ((++wobCount_ & 1023) == 0) wobTarget_ = rng_.nextBipolar();
         wobNoise_ += 0.0005f * (wobTarget_ - wobNoise_);
-        const float d = clamp(curTime_ + wobDepth_ * (0.6f * fastSin01(lfo_) + 0.4f * wobNoise_ + 1.0f), 2.0f, (float)maxDelay_ - 2.0f);
+        const float d = curTime_ + wobDepth_ * (0.6f * fastSin01(lfo_) + 0.4f * wobNoise_ + 1.0f) + flutDepth_ * (1.0f + flutter_.next());
 
-        const float rl = line_[0].readLinear(d), rr = line_[1].readLinear(d);
-        const float fl = shape(0, rl), fr = shape(1, rr);
+        const float rl = line_[0].hermite(d), rr = line_[1].hermite(d);
         const float mono = 0.5f * (inL + inR);
 
-        switch (set_.mode)
+        // A Mode change dips the returns for ~10 ms around the switch.
+        if (mode_ != set_.mode) { duck_ -= duckStep_; if (duck_ <= 0.0f) { duck_ = 0.0f; mode_ = set_.mode; } }
+        else if (duck_ < 1.0f) duck_ = std::min(1.0f, duck_ + duckStep_);
+
+        switch (mode_)
         {
             case 0:   // Straight: stereo in, stereo out
-                line_[0].write(inL + fl * fb_); line_[1].write(inR + fr * fb_);
+                line_[0].write(inL + shape(0, rl) * fb_); line_[1].write(inR + shape(1, rr) * fb_);
                 outL = rl; outR = rr; break;
             case 1:   // Ping-Pong: voice enters left, repeats cross sides
+            {
+                const float fl = shape(0, rl), fr = shape(1, rr);
                 line_[0].write(mono + fr * fb_); line_[1].write(fl * fb_);
                 outL = rl; outR = rr; break;
+            }
             default:  // Scatter / Rise: one line, each repeat placed somewhere new
             {
-                line_[0].write(mono + fl * fb_); line_[1].write(0.0f);
+                line_[0].write(mono + shape(0, rl) * fb_); line_[1].write(0.0f);
                 if (++since_ >= (int)d)
                 {
                     since_ = 0;
-                    if (set_.mode == 2) panTarget_ = rng_.nextBipolar();
+                    if (mode_ == 2) panTarget_ = rng_.nextBipolar();
                     else { ++rise_; panTarget_ = ((rise_ & 1) ? 1.0f : -1.0f) * std::min(1.0f, rise_ * 0.22f); }
                 }
                 pan_ += 0.004f * (panTarget_ - pan_);
@@ -190,185 +194,30 @@ public:
                 outL = rl * gl * 1.41f; outR = rl * gr * 1.41f; break;
             }
         }
+        outL *= duck_; outR *= duck_;
     }
 private:
     float shape(int c, float x)
     {
         float y = hp_[c].hp(lp_[c].lp(x));
+        // Allpass smear (Schroeder, g = 0.35).
+        const float dl = ap_[c].tap(apLen_[c]);
+        const float w = y + 0.35f * dl;
+        ap_[c].write(w);
+        y = dl - 0.35f * w;
         return mpc::dsp::fastTanh(y * 1.2f) * 0.8333f;   // tape-ish ceiling in the loop
     }
-    DelayLine line_[2];
+    Line line_[2], ap_[2];
+    int apLen_[2] = {160, 190};
     OnePole lp_[2], hp_[2];
     mpc::dsp::Xorshift32 rng_;
+    Drift flutter_;
     EchoSettings set_;
-    float sr_ = 44100.0f, target_ = 16000.0f, curTime_ = -1.0f, fb_ = 0.3f, wobDepth_ = 0.0f;
-    float lfo_ = 0.0f, wobNoise_ = 0.0f, wobTarget_ = 0.0f, fbState_[2] = {0, 0}, pan_ = 0.0f, panTarget_ = 0.0f;
-    int maxDelay_ = 1, since_ = 0, rise_ = 0;
+    float sr_ = 44100.0f, target_ = 16000.0f, curTime_ = -1.0f, fb_ = 0.3f, wobDepth_ = 0.0f, flutDepth_ = 0.0f;
+    float lfo_ = 0.0f, wobNoise_ = 0.0f, wobTarget_ = 0.0f, pan_ = 0.0f, panTarget_ = 0.0f;
+    float duck_ = 1.0f, duckStep_ = 0.004f;
+    int maxDelay_ = 1, since_ = 0, rise_ = 0, mode_ = 1;
     unsigned wobCount_ = 0;
-};
-
-// ---------------------------------------------------------------------------
-// Crypt: two 8-line feedback delay networks. The body network is the room; the
-// tail network is fed from the body (and from the Abyss octave-down shadow) and
-// is longer, darker and slower, so the late sound sinks as it decays.
-// ---------------------------------------------------------------------------
-struct CryptSettings
-{
-    float size = 0.6f, decay = 3.5f, predelayMs = 30.0f, damp = 0.4f, dark = 0.3f, abyss = 0.0f, mod = 0.3f, width = 1.0f;
-    bool  freeze = false;
-};
-
-class Fdn8
-{
-public:
-    void prepare(double sr, const float* baseMs, float maxScale)
-    {
-        sr_ = (float)sr;
-        for (int i = 0; i < 8; ++i)
-        {
-            baseMs_[i] = baseMs[i];
-            line_[i].prepare((int)(baseMs[i] * 0.001f * sr_ * maxScale + 0.004f * sr_) + 8);
-        }
-        reset();
-    }
-    void reset() { for (int i = 0; i < 8; ++i) { line_[i].reset(); lp_[i].reset(); state_[i] = 0.0f; } for (float& p : modPhase_) p = 0.0f; }
-    void setup(float scale, float decayS, float lpHz, float modDepthMs, float modRate, bool freeze)
-    {
-        for (int i = 0; i < 8; ++i)
-        {
-            len_[i] = baseMs_[i] * 0.001f * sr_ * scale;
-            gain_[i] = freeze ? 1.0f : std::pow(10.0f, -3.0f * (len_[i] / sr_) / std::max(0.1f, decayS));
-            lp_[i].set(freeze ? 0.45f * sr_ : lpHz, sr_);
-        }
-        modDepth_ = modDepthMs * 0.001f * sr_;
-        for (int k = 0; k < 4; ++k) modInc_[k] = modRate * (0.71f + 0.23f * k) / sr_;
-        freeze_ = freeze;
-    }
-    // in[8]: what to add to each line; out: the 8 line outputs before mixing.
-    void process(const float* in, float* out)
-    {
-        float v[8];
-        for (int i = 0; i < 8; ++i)
-        {
-            if (i < 4)
-            {
-                modPhase_[i] = wrap01(modPhase_[i] + modInc_[i]);
-                v[i] = line_[i].readLinear(len_[i] + modDepth_ * (1.0f + fastSin01(modPhase_[i])));
-            }
-            else v[i] = line_[i].readInt((int)len_[i]);
-            out[i] = v[i];
-            v[i] = freeze_ ? v[i] : lp_[i].lp(v[i]);
-            v[i] *= gain_[i];
-        }
-        hadamard8(v);
-        for (int i = 0; i < 8; ++i) line_[i].write(v[i] + in[i]);
-    }
-private:
-    static void hadamard8(float* x)
-    {
-        for (int h = 1; h < 8; h <<= 1)
-            for (int i = 0; i < 8; i += h << 1)
-                for (int j = i; j < i + h; ++j) { const float a = x[j], b = x[j + h]; x[j] = a + b; x[j + h] = a - b; }
-        for (int i = 0; i < 8; ++i) x[i] *= 0.35355339f;
-    }
-    DelayLine line_[8];
-    OnePole lp_[8];
-    float sr_ = 44100.0f, baseMs_[8] = {}, len_[8] = {}, gain_[8] = {}, state_[8] = {};
-    float modDepth_ = 0.0f, modPhase_[4] = {0.0f, 0.25f, 0.5f, 0.75f}, modInc_[4] = {};
-    bool freeze_ = false;
-};
-
-class Crypt
-{
-public:
-    void prepare(double sr)
-    {
-        sr_ = (float)sr;
-        static const float bodyMs[8] = {29.7f, 37.1f, 41.1f, 43.7f, 53.3f, 59.9f, 67.7f, 73.1f};
-        static const float tailMs[8] = {83.3f, 97.9f, 107.3f, 113.9f, 127.1f, 139.7f, 151.3f, 163.9f};
-        body_.prepare(sr, bodyMs, 1.6f);
-        tail_.prepare(sr, tailMs, 1.6f);
-        for (int c = 0; c < 2; ++c)
-        {
-            pre_[c].prepare((int)(sr * 0.26) + 8);
-            for (int k = 0; k < 4; ++k) diff_[c][k].prepare((int)(sr * 0.02) + 8);
-        }
-        abyss_.prepare((int)(sr * 0.12) + 8);
-        abyss_.ratio = 0.5f; abyss_.window = 0.06f * sr_; abyss_.base = 0.004f * sr_;
-        reset();
-    }
-    void reset()
-    {
-        body_.reset(); tail_.reset(); abyss_.reset(); abyssLp_.reset(); abyssHp_.reset();
-        for (int c = 0; c < 2; ++c) { pre_[c].reset(); for (auto& d : diff_[c]) d.reset(); }
-    }
-    void setup(const CryptSettings& s)
-    {
-        set_ = s;
-        const float scale = 0.35f + 1.2f * clamp(s.size, 0.0f, 1.0f);
-        const float lpHz = 18000.0f * std::pow(0.08f, clamp(s.damp, 0.0f, 1.0f));      // 18k .. 1.4k
-        const float dark = clamp(s.dark, 0.0f, 1.0f);
-        body_.setup(scale, s.decay, lpHz, 0.25f + 1.0f * s.mod, 0.3f + 0.9f * s.mod, s.freeze);
-        tail_.setup(scale, s.decay * (1.0f + 1.5f * dark), std::max(250.0f, lpHz * (1.0f - 0.82f * dark)),
-                    0.6f + 1.6f * s.mod, 0.12f + 0.3f * s.mod, s.freeze);
-        preSamples_ = std::max(1.0f, s.predelayMs * 0.001f * sr_);
-        static const float dms[4] = {4.71f, 3.59f, 12.73f, 9.31f};
-        for (int k = 0; k < 4; ++k) diffLen_[k] = dms[k] * 0.001f * sr_ * (0.6f + 0.4f * scale);
-        abyssLp_.set(1800.0f, sr_); abyssHp_.set(60.0f, sr_);
-        width_ = clamp(s.width, 0.0f, 1.0f);
-        inGain_ = s.freeze ? 0.0f : 1.0f;
-    }
-    void process(float inL, float inR, float& outL, float& outR)
-    {
-        inGain_s_ += 0.001f * (inGain_ - inGain_s_);
-        float x[2] = {inL * inGain_s_, inR * inGain_s_};
-        for (int c = 0; c < 2; ++c)
-        {
-            pre_[c].write(x[c]);
-            float y = pre_[c].readLinear(preSamples_ + c * 7.0f);
-            for (int k = 0; k < 4; ++k)   // Schroeder allpass diffusers
-            {
-                const float d = diff_[c][k].readInt((int)(diffLen_[k] * (c ? 1.07f : 1.0f)));
-                const float w = y + 0.6f * d;
-                diff_[c][k].write(w);
-                y = d - 0.6f * w;
-            }
-            x[c] = y;
-        }
-        float inB[8], outB[8], inT[8], outT[8];
-        for (int i = 0; i < 8; ++i) inB[i] = (i & 1 ? x[1] : x[0]) * 0.5f;
-        body_.process(inB, outB);
-
-        // Abyss: an octave-down shadow of the voice, dark and band-limited, fed to the tail only.
-        float shadow = 0.0f;
-        if (set_.abyss > 0.001f)
-            shadow = abyssHp_.hp(abyssLp_.lp(abyss_.process(0.5f * (x[0] + x[1])))) * set_.abyss * 0.6f;
-        const float feed = 0.15f + 0.35f * set_.dark;
-        for (int i = 0; i < 8; ++i) inT[i] = outB[(i + 3) & 7] * feed + shadow * ((i & 1) ? 0.5f : -0.5f);
-        tail_.process(inT, outT);
-
-        const float bodyLevel = 1.0f - 0.45f * set_.dark;
-        const float tailLevel = 0.25f + 1.1f * set_.dark;
-        float l = 0.0f, r = 0.0f;
-        for (int i = 0; i < 8; ++i)
-        {
-            const float s = (i & 2) ? -1.0f : 1.0f;
-            const float v = outB[i] * bodyLevel + outT[i] * tailLevel;
-            if (i & 1) r += v * s; else l += v * s;
-        }
-        l *= 0.35f; r *= 0.35f;
-        tailEnergy_ += 0.0005f * (std::fabs(outT[0]) + std::fabs(outT[1]) - tailEnergy_);
-        const float m = 0.5f * (l + r), sd = 0.5f * (l - r) * width_;
-        outL = m + sd; outR = m - sd;
-    }
-    float tailLevel() const { return tailEnergy_; }
-private:
-    Fdn8 body_, tail_;
-    DelayLine pre_[2], diff_[2][4];
-    PitchShifter abyss_;
-    OnePole abyssLp_, abyssHp_;
-    CryptSettings set_;
-    float sr_ = 44100.0f, preSamples_ = 1.0f, diffLen_[4] = {}, width_ = 1.0f, inGain_ = 1.0f, inGain_s_ = 1.0f, tailEnergy_ = 0.0f;
 };
 
 // ---------------------------------------------------------------------------

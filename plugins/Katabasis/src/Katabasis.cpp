@@ -214,7 +214,6 @@ public:
         if (echoNeeded && !echoOn_) echo_.reset();
         if (cryptNeeded && !cryptOn_) crypt_.reset();
         echoOn_ = echoNeeded; cryptOn_ = cryptNeeded;
-        const bool ghostsOn = t.dbl > 1e-4f || t.chr > 1e-4f || sm_.dbl > 1e-4f || sm_.chr > 1e-4f;
 
         for (int i = 0; i < n; ++i)
         {
@@ -237,17 +236,19 @@ public:
 
             float outL = vl, outR = vr;
 
-            if (ghostsOn)
-            {
+            {   // Ghosts: doubler + chorus (they always run; see below)
                 float dl = 0.0f, dr = 0.0f, cl = 0.0f, cr = 0.0f;
+                // Both always run while the ghosts are in use, so their delay lines
+                // are full when one fades in (no click from a stale or empty buffer).
+                doubler_.process(vm, dl, dr);
+                chorus_.process(vm, cl, cr);
                 if (sm_.dbl > 1e-4f)
                 {
-                    doubler_.process(vm, dl, dr);
                     const float m = 0.5f * (dl + dr), s = 0.5f * (dl - dr) * sm_.dblW;
                     dl = m + s; dr = m - s;
                     haunt_.move(0, dl, dr);
                 }
-                if (sm_.chr > 1e-4f) { chorus_.process(vm, cl, cr); haunt_.move(1, cl, cr); }
+                if (sm_.chr > 1e-4f) haunt_.move(1, cl, cr);
                 outL += dl * sm_.dbl * 0.8f + cl * sm_.chr;
                 outR += dr * sm_.dbl * 0.8f + cr * sm_.chr;
             }
@@ -255,7 +256,8 @@ public:
             float el = 0.0f, er = 0.0f;
             if (echoOn_)
             {
-                echoHold_ = throwE ? 0.85f : echoHold_ * echoRel;
+                // Throw opens the return over ~10 ms (no step), then holds it while the thrown tail rings.
+                echoHold_ = throwE ? echoHold_ + 0.0025f * (0.85f - echoHold_) : echoHold_ * echoRel;
                 const float ret = std::max(sm_.echoMix, echoHold_);
                 const float send = throwE ? 1.0f : (ret > 1e-4f ? sm_.echoMix / ret : 0.0f);
                 sendE_ += 0.003f * (send - sendE_);
@@ -267,7 +269,7 @@ public:
             }
             if (cryptOn_)
             {
-                cryptHold_ = throwC ? 0.8f : cryptHold_ * cryptRel;
+                cryptHold_ = throwC ? cryptHold_ + 0.0025f * (0.8f - cryptHold_) : cryptHold_ * cryptRel;
                 const float ret = std::max(sm_.cryptMix, cryptHold_);
                 const float send = throwC ? 1.0f : (ret > 1e-4f ? sm_.cryptMix / ret : 0.0f);
                 sendC_ += 0.003f * (send - sendC_);
@@ -278,8 +280,12 @@ public:
                 outL += rl; outR += rr;
             }
 
-            outL = (inL + (outL - inL) * sm_.mix) * sm_.out;
-            outR = (inR + (outR - inR) * sm_.mix) * sm_.out;
+            // Global Mix against the raw input, run through the drive's own (linear)
+            // oversampling filters so dry and wet line up and never comb.
+            float dryL = inL, dryR = inR;
+            drive_.alignDry(dryL, dryR);
+            outL = (dryL + (outL - dryL) * sm_.mix) * sm_.out;
+            outR = (dryR + (outR - dryR) * sm_.mix) * sm_.out;
             outL = ceiling(outL); outR = ceiling(outR);
             if (eyeOn) eye_.process(inL, inR, outL, outR);
             ctx.outputs[0][i] = outL;
