@@ -163,3 +163,8 @@ Release loop (per version):
   on all drives, 16+16-line FDN Crypt with diffuser and shelving absorption, wandering doubler, BBD-style chorus, tape echo
   with per-repeat blur, phase-aligned dry Mix. No parameter changes. Offline: aliasing 30-60 dB lower, no runaway in 60 s
   max-feedback runs, switch clicks removed; CPU ~4.5% (default) to 7.2% (all max) of a Xeon 2.3 GHz core, not yet on a device.
+- 2026-12-11: Katabasis 0.2.0 (branch claude/katabasis-autopan, on top of the engine branch): AUTO PAN, an LFO that pans the
+  whole output (dry + returns) after Mix. Params 66-70 appended (Auto Pan shape, Pan Sync, Pan Rate, Pan Depth, Pan Phase),
+  new PAN page; DSP in `src/kb_pan.h`. Offline: full L-R sweep, constant power on mono, Square ramps over ~4 ms, 60 s stable.
+  0 errors, 0 warnings, host_sim PASS (20 passed, 0 warnings). Not yet on the device. make_skin.py rewrites every PNG
+  with identical pixels but different bytes: restore the unchanged ones before committing (`git checkout` them).

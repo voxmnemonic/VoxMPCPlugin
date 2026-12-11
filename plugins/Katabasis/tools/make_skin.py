@@ -66,6 +66,7 @@ FOOTERS = {   # original lines, one per page
     "ECHO": "EVERY WORD COMES BACK CHANGED.",
     "CRYPT": "THE ROOM GOES DOWN FURTHER THAN THE STAIRS.",
     "HAUNT": "IT MOVES WHEN YOU ARE NOT LOOKING.",
+    "PAN": "THE VOICE WILL NOT STAY WHERE YOU LEFT IT.",
 }
 SEG_CAPTIONS = {"Route": ["SER", "PAR", "SPLIT"], "Echo Mode": ["STR", "PING", "SCAT", "RISE"],
                 "Throw To": ["ECHO", "CRYPT", "BOTH"]}
