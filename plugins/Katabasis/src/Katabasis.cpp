@@ -22,6 +22,7 @@
 #include "dsp/biquad.h"
 #include "kb_drive.h"
 #include "kb_space.h"
+#include "kb_views.h"
 
 #include <atomic>
 #include <chrono>
@@ -43,10 +44,14 @@ enum P
     // Read-only visualizer values (written by the plugin).
     kEyeInL, kEyeInR, kEyeOutL, kEyeOutR, kEyePos, kEyeWidth, kEyeTail,
     kEyeBand1, kEyeBand2, kEyeBand3, kEyeBand4, kEyeBand5,
+    // Read-only page pictures and EYE omens (kb_views.h).
+    kViewDrive, kViewGhosts, kViewEcho, kViewCrypt, kViewHaunt, kEyeOmen,
     kNumParams
 };
 constexpr int kFirstReadout = kEyeInL;
-constexpr int kNumReadouts = kNumParams - kFirstReadout;
+constexpr int kNumReadouts = kEyeBand5 - kFirstReadout + 1;
+constexpr int kFirstView = kViewDrive;
+constexpr int kNumViews = kNumParams - kFirstView;   // 5 page views + the omen
 
 inline float dbToGain(float db) { return std::pow(10.0f, db * 0.05f); }
 
@@ -121,8 +126,19 @@ public:
             addParam(p);
         }
 
+        static const char* const vw[kNumViews][2] = {
+            {"view_drive", "View Drive"}, {"view_ghosts", "View Ghosts"}, {"view_echo", "View Echo"},
+            {"view_crypt", "View Crypt"}, {"view_haunt", "View Haunt"}, {"eye_omen", "Eye Omen"}};
+        for (int i = 0; i < kNumViews; ++i)
+        {
+            Param p = floatParam(vw[i][0], vw[i][1], 0.0f, 1.0f, 0.0f, "", 2);
+            p.automatable = false;
+            addParam(p);
+        }
+
         addPrograms();
         for (int i = 0; i < kNumReadouts; ++i) { meter_[i].store(0.0f); told_[i] = -1; }
+        for (int i = 0; i < kNumViews; ++i) toldView_[i] = -1;
         // The visualizer worker starts in prepare(), not here: a host that only
         // opens the plugin to read its name (a plugin scan) never gets a thread.
     }
@@ -341,8 +357,31 @@ private:
                 setNormalised(p, (float)q / 31.0f);
                 notifyHostParameterChanged(p);
             }
+            updateViews(active && eyeOn);
         }
     }
+    // Page pictures follow the knobs whether or not audio runs; omens need audio and the Eye.
+    void updateViews(bool omensOn)
+    {
+        kb::ViewInputs in;
+        in.drive[0] = get(kVelDrive) * 0.01f; in.drive[1] = get(kRustDrive) * 0.01f; in.drive[2] = get(kWireDrive) * 0.01f;
+        in.dbl = get(kDouble) * 0.01f; in.chorus = get(kChrMix) * 0.01f;
+        in.echoMode = getInt(kEchoMode); in.feedback = get(kFeedback) / 95.0f;
+        in.size = get(kSize) * 0.01f; in.dark = get(kDarkTail) * 0.01f;
+        in.hauntMode = getInt(kHauntMode); in.hauntDepth = get(kHauntDepth) * 0.01f;
+        float v[kNumViews];
+        views_.update(in, v);
+        v[kNumViews - 1] = kb::Views::omenValue(views_.omen(omensOn));
+        for (int i = 0; i < kNumViews; ++i)
+        {
+            const int key = (int)std::lround(v[i] * 1000.0f);
+            if (key == toldView_[i]) continue;
+            toldView_[i] = key;
+            setNormalised(kFirstView + i, v[i]);
+            notifyHostParameterChanged(kFirstView + i);
+        }
+    }
+
     static float display(int p, float raw)
     {
         if (p == kEyePos || p == kEyeWidth) return raw;
@@ -410,6 +449,8 @@ private:
 
     std::atomic<float> meter_[kNumReadouts];
     int told_[kNumReadouts];
+    int toldView_[kNumViews];
+    kb::Views views_;
     std::atomic<uint32_t> processing_{0};
     std::atomic<bool> running_{true};
     std::thread worker_;
