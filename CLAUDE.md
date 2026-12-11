@@ -137,3 +137,6 @@ Release loop (per version):
 - 2026-12-11: Katabasis 0.1.0 (uid VXKB, catalog id `katabasis`, name chosen by Vox): drive x3, doubler, chorus, echo,
   Crypt reverb with Dark Tail, Haunt stereo motion, Throw, EYE visualizer, Velvet Static look. 0 errors, 0 warnings,
   host_sim PASS (20 passed, 0 warnings). Not yet tested on a device.
+- 2026-12-11: Katabasis 0.1.0 (first build, from PR #1) installed by Vox from a USB copy into `VST2 Plugins`: loads on
+  Vox's MPC Live III (MPC OS version not recorded). Sound, pages and EYE not yet reported. The visualizer thread now
+  starts in prepare() rather than the constructor (defensive; the original also loaded).

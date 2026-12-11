@@ -8,9 +8,9 @@ scanlines, fire and blue tear light.
 
 ![pages](docs/preview/all-pages.png)
 
-**Status: 0.1.0, not yet tested on a device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
+**Status: 0.1.0. Loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
 The sound was checked offline with a synthetic voice (levels, tails, no NaNs or clipping beyond the output ceiling).
-Nothing here has been heard on an MPC yet; see "Check on the device" below.
+See "Check on the device" below for what is still to check.
 
 ## Signal flow
 
