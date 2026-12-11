@@ -123,7 +123,8 @@ public:
 
         addPrograms();
         for (int i = 0; i < kNumReadouts; ++i) { meter_[i].store(0.0f); told_[i] = -1; }
-        worker_ = std::thread([this] { workerLoop(); });
+        // The visualizer worker starts in prepare(), not here: a host that only
+        // opens the plugin to read its name (a plugin scan) never gets a thread.
     }
 
     ~Katabasis() override
@@ -136,6 +137,7 @@ public:
     {
         (void)maxBlockSize;
         sr_ = (float)sampleRate;
+        if (!worker_.joinable()) worker_ = std::thread([this] { workerLoop(); });
         drive_.prepare(sampleRate);
         doubler_.prepare(sampleRate);
         chorus_.prepare(sampleRate);
