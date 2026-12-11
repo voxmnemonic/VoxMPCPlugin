@@ -1,0 +1,28 @@
+{
+  "name": "Katabasis",
+  "manufacturer": "VOXTECH",
+  "version": "0.1.0",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "VXKB",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "Katabasis",
+  "knobs": [
+    { "parameter": 6, "label": "Drive" },
+    { "parameter": 23, "label": "Echo" },
+    { "parameter": 31, "label": "Crypt" }
+  ],
+  "shiftKnobs": [
+    { "parameter": 15, "label": "Double" },
+    { "parameter": 36, "label": "DarkTail" },
+    { "parameter": 0, "label": "Output" }
+  ],
+  "file32": "VST/katabasis-arm32.so",
+  "file64": "VST/katabasis-arm64.so",
+  "description": "Katabasis: a vocal performance effect. Three drive stages, doubler, chorus, echo, a reverb with a dark sinking tail, and stereo motion for throwing the voice around a room.",
+  "author": "Vox",
+  "url": "https://github.com/voxmnemonic/voxmpcplugin",
+  "license": "MIT"
+}
