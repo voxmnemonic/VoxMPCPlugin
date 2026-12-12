@@ -135,7 +135,7 @@ public:
         for (int i = 0; i < kNumViews; ++i)
         {
             Param p = floatParam(vw[i][0], vw[i][1], 0.0f, 1.0f, 0.0f, "", 2);
-            p.automatable = (kFirstView + i == kEyeOmen);   // the omen moves on its own, like the EYE readouts
+            // Automatable for the same reason as the EYE readouts: the worker moves them.
             addParam(p);
         }
 
