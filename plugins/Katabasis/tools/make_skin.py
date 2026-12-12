@@ -67,9 +67,11 @@ FOOTERS = {   # original lines, one per page
     "CRYPT": "THE ROOM GOES DOWN FURTHER THAN THE STAIRS.",
     "HAUNT": "IT MOVES WHEN YOU ARE NOT LOOKING.",
     "PAN": "THE VOICE WILL NOT STAY WHERE YOU LEFT IT.",
+    "MAW": "IT DOES NOT ECHO. IT ANSWERS.",
 }
 SEG_CAPTIONS = {"Route": ["SER", "PAR", "SPLIT"], "Echo Mode": ["STR", "PING", "SCAT", "RISE"],
-                "Throw To": ["ECHO", "CRYPT", "BOTH"]}
+                "Throw To": ["ECHO", "CRYPT", "BOTH"], "Engine": ["CRYPT", "MAW"],
+                "Node": ["CLEAN", "GRIT", "FALL", "RISE"], "Time Move": ["BLEND", "GLIDE", "JUMP"]}
 
 # ---------------------------------------------------------------------------
 # An original 5x7 pixel font (capitals, digits, a little punctuation).
@@ -1219,8 +1221,8 @@ def write_previews(previews, params):
                 continue
             prm = params[p]
             t = 0.5 if prm.get("kind") not in ("bool",) else 1.0
-            if cd["type"] == "knobUni":
-                k = Image.open(os.path.join(OUT, "knob_uni.png"))
+            if cd["type"] in ("knobUni", "knobBi"):
+                k = Image.open(os.path.join(OUT, "knob_uni.png" if cd["type"] == "knobUni" else "knob_bi.png"))
                 fi = int(t * 126); im.alpha_composite(k.crop((0, fi * 90, 90, fi * 90 + 90)), (x + 8, y + 8))
                 d.text((x + 110, y + 12), prm["name"], font=f_name, fill=rgba(P["bone"][1]))
                 d.text((x + 110, y + 52), str(prm.get("display", "")), font=f_val, fill=rgba(P["bone"][3]))
@@ -1233,10 +1235,10 @@ def write_previews(previews, params):
                 im.alpha_composite(k.convert("RGBA"), (x + 196, y + 38))
                 d.text((x + 15, y + 12), prm["name"], font=f_name, fill=rgba(P["bone"][1]))
             elif cd["type"].startswith("radio"):
-                n = int(cd["type"][5]); segw = 80 if n == 3 else 58
+                n = int(cd["type"][5])
                 for k in range(n):
                     img = Image.open(os.path.join(OUT, "seg_%d_%d_%s.png" % (p, k, "on" if k == 0 else "off"))).convert("RGBA")
-                    im.alpha_composite(img, (x + 15 + k * (segw + 4), y + 54))
+                    im.alpha_composite(img, (x + 15 + k * (img.width + 4), y + 54))
                 d.text((x + 15, y + 8), prm["name"], font=f_name, fill=rgba(P["bone"][1]))
         # MPC tab bar stand-in above the page
         full = Image.new("RGBA", (W, H + 40), rgba(P["void"]))

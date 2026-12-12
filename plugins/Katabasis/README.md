@@ -9,7 +9,7 @@ scanlines, fire and blue tear light.
 
 ![pages](docs/preview/all-pages.png)
 
-**Status: 0.2.0 (adds AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
+**Status: 0.3.0 (adds the MAW reverb engine; 0.2.0 added AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 and 0.3.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
 The sound was checked offline with a synthetic voice and test signals (aliasing, reverb decay and echo density, 60 s
 stability runs, clicks when switching things); see "Sound engine" below for the numbers.
 See "Check on the device" below for what is still to check.
@@ -22,6 +22,7 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Ser
    voice --> GHOSTS: Doubler (two wandering "second takes", L and R) + Chorus (three taps, L C R, BBD-style band)
    voice --> ECHO  (send/return; Straight | Ping-Pong | Scatter | Rise; dark tape loop that blurs each repeat; ducks)
    voice --> CRYPT (8x4 diffuser -> 16-line body FDN -> 16-line Dark Tail FDN; Abyss octave descent; Freeze)
+             or, with Engine = Maw: MAW (8-line tail generator: Dense, Regen past 100%, Node, Tone, LFO)
    HAUNT moves the four wet returns around the field; the dry voice stays centred for the PA.
    THROW opens the Echo and/or Crypt send fully while it is on; what it threw keeps ringing after release.
    voice + returns -> Mix (against the raw input, phase-aligned) -> AUTO PAN -> Output -> soft ceiling at 0 dBFS
@@ -38,6 +39,20 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Ser
 - **Haunt** modes: Orbit (the returns circle the room), Swarm (they jump to random places), Breathe (width follows
   how loud you sing) and Flicker (the wet sound stutters between sides). Spread sets how independently the four
   returns move.
+- **Maw** (MAW page; Engine = Maw swaps it in for the Crypt on the same return, with a ~40 ms crossfade). A tail
+  generator rather than a room: eight delay lines tuned from one **Maw Time** (5 ms to 2 s, or **Maw Sync** to the
+  tempo). **Dense** goes from a plain echo (every line the same length, no mixing) to a thick smear (lines spread
+  apart, mixed by an orthogonal rotation network, input diffused). **Regen** is the feedback per pass: up to 50% the
+  tail decays, 50 to 75% it holds (practically endless; LFO movement slowly wears its top), above 75% the loop gain goes
+  past unity and the tail swells into the **Node** and blooms by itself. **Node** is what stops it: Clean (a
+  transparent tank limiter), Grit (saturation in every line), Fall (an octave-down copy of the tail fed back into it,
+  each pass lower), Rise (the same, an octave up). **Maw Tone** filters inside the loop: left darkens every pass,
+  right thins it. **Maw LFO**: centre off, left a random wander, right a sine, on every line (rate: **LFO Rate**).
+  **Time Move** is what a Time change does: Blend crossfades to the new length (no pitch), Glide bends the pitch like
+  tape, Jump swoops there in ~25 ms. Crypt (mix), Predelay, Crypt Width, Freeze and Throw work the same for both
+  engines; Size, Decay, Damping, Dark Tail, Abyss and Crypt Mod only shape the Crypt. The MAW page repeats Crypt
+  (mix) and Freeze so the engine can be played from one page. Inspired by how hardware "tail generator" reverbs
+  behave (their public manuals); it is our own algorithm and contains no one else's code.
 - **Auto Pan** (PAN page): an LFO pans the whole output, dry voice and every return, unlike Haunt, which only moves
   the wet returns. Shapes: Sine, Triangle, Square (with a ~4 ms ramp so it doesn't click) and Random (a smooth glide
   to a new place every cycle). Pan Sync locks the rate to the MPC tempo (1/64 to 2 bars); while the sequence plays,
@@ -74,6 +89,17 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
   of them on no longer clicks.
 - **Mix**: the dry signal runs through the same oversampling filters as the voice, so partial Mix never combs.
 
+### Maw checks (offline, `tools/soundcheck/maw.py`)
+
+- Engine = Crypt (the default) is sample-identical to 0.2.0.
+- 60 s runs after a noise burst, Regen 100, every Node at Dense 0/60/100, Time 5 ms and 2 s, Tone and LFO at both ends:
+  no NaN, peaks under 1.0, level settles and holds (-12 to -20 dB RMS). Regen 40 decays away; Regen 60 holds,
+  losing about 6 dB a minute to LFO movement; Freeze holds within 1 dB over a minute.
+- Impulse, Time 300 ms, Regen 40: Dense 0 gives clean repeats every 300 ms, 2 dB apart; Dense 50 and up fill
+  80 to 90% of the tail (a smear, not repeats).
+- Clicks: switching Engine either way, Node changes and Blend/Glide Time changes are no sharper than the voice itself;
+  Jump makes a deliberate fast swoop (3x the voice's sharpest edge).
+
 ## Pages
 
 | Tab | Controls |
@@ -83,6 +109,7 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
 | GHOSTS | Doubler (amount, detune, time, width); Chorus (mix, rate, depth, width) |
 | ECHO | Echo mix, sync, time, feedback; tone, wobble, duck, mode |
 | CRYPT | Crypt mix, size, decay, predelay; damping, Dark Tail, Abyss, modulation; width, Freeze |
+| MAW | Engine, Dense, Regen, Node; Maw Time, Maw Sync, Maw Tone; Maw LFO, LFO Rate, Time Move; Crypt (mix), Freeze |
 | HAUNT | Haunt mode, rate, depth, spread; Throw, Throw To; Eye on/off |
 | PAN | Auto Pan shape, Pan Sync, Pan Rate, Pan Depth; Pan Phase |
 
@@ -150,8 +177,18 @@ The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT 
 | | | | | 68 | Pan Rate (0.05..10 Hz) |
 | | | | | 69 | Pan Depth |
 | | | | | 70 | Pan Phase (0..360 deg) |
+| | | | | 71 | Engine (Crypt, Maw) |
+| | | | | 72-73 | Dense, Regen |
+| | | | | 74 | Maw Time (5..2000 ms, Free) |
+| | | | | 75 | Maw Sync (Free, 1/64..2/1) |
+| | | | | 76 | Maw Tone (-100 low-pass..+100 high-pass) |
+| | | | | 77 | Node (Clean, Grit, Fall, Rise) |
+| | | | | 78 | Maw LFO (-100 random..+100 sine) |
+| | | | | 79 | LFO Rate (0.02..10 Hz) |
+| | | | | 80 | Time Move (Blend, Glide, Jump) |
 
-Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice.
+Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice,
+and for the Maw: Hungry Dark, Gutter Bloom, Falling Choir.
 
 MPC Sample (Knob FX): knobs Drive (Velvet), Echo, Crypt; with SHIFT, Double, Dark Tail, Output.
 
@@ -162,6 +199,8 @@ section at maximum (the 0.1.0 engine was 1.1% and 2.4%). The extra goes to 4x ov
 networks and cubic interpolation everywhere. Expect very roughly 2x that on the Live III's fast (A76) cores and more on
 its slow ones; not yet benchmarked on a device (`tools/bench.sh`). Echo and Crypt are skipped while off (mix at 0, no
 throw, no tail left); the drive and the ghosts always run so nothing clicks when they come in.
+The Maw is cheaper than the Crypt: 2.0 to 2.9% of that core with everything on (only the engine in use runs, both
+for the 40 ms of a switch).
 
 ## Check on the device (not done yet)
 
@@ -175,6 +214,8 @@ throw, no tail left); the drive and the ghosts always run so nothing clicks when
 - The worker's value reports must not mark the project as changed or record automation (the readouts are flagged
   non-automatable).
 - Throw from a Q-Link: the echo/crypt tail keeps ringing after release.
+- MAW: switch Engine while singing (no click); Regen 100 with each Node stays loud but bounded; Freeze holds;
+  turn Maw Time in Blend, Glide and Jump; the MAW page's 4-way Node switch captions are readable.
 - Save and reload a project; uninstall.
 
 ## Building the skin
