@@ -1,6 +1,7 @@
 // Katabasis: the per-page pictures and the EYE page's omens.
 //
-// Each page has one read-only "view" parameter whose value picks a frame of a
+// Most page pictures are strips bound straight to their knob. Where a picture
+// needs two knobs at once, a read-only "view" parameter picks the frame of a
 // picture strip in the skin (tools/make_skin.py draws the frames; the frame
 // counts below must match it). The worker thread calls Views::update() ~15
 // times a second; a view only changes when the knobs it reflects move.
@@ -19,12 +20,13 @@ namespace kb {
 // Frame layout shared with tools/make_skin.py (VIEW_FRAMES / OMENS there).
 constexpr int kDriveLevels = 12;                  // DRIVE: 3 stages x 12 drive levels
 constexpr int kDriveFrames = 3 * kDriveLevels;
-constexpr int kGhostSteps = 5;                    // GHOSTS: double x chorus, 5 x 5
-constexpr int kGhostFrames = kGhostSteps * kGhostSteps;
-constexpr int kEchoFb = 8;                        // ECHO: 4 modes x 8 feedback steps
+constexpr int kGhostSteps = 4;                    // GHOSTS shimmer: chorus mix x chorus depth, 4 x 4
+constexpr int kGhostFrames = kGhostSteps * kGhostSteps;   // (the faces follow Double directly)
+constexpr int kEchoFb = 6;                        // ECHO figures: 4 modes x 6 feedback steps
 constexpr int kEchoFrames = 4 * kEchoFb;
-constexpr int kCryptSteps = 6;                    // CRYPT: size x dark tail, 6 x 6
-constexpr int kCryptFrames = kCryptSteps * kCryptSteps;
+constexpr int kCryptPre = 4;                      // CRYPT tail graph: 4 predelay x 8 decay steps
+constexpr int kCryptDecay = 8;
+constexpr int kCryptFrames = kCryptPre * kCryptDecay;
 constexpr int kHauntDepth = 6;                    // HAUNT: 5 modes x 6 depth steps
 constexpr int kHauntFrames = 5 * kHauntDepth;
 constexpr int kOmenFrames = 64;
@@ -37,10 +39,10 @@ constexpr Omen kOmens[6] = {{1, 12}, {13, 8}, {21, 10}, {31, 12}, {43, 10}, {53,
 struct ViewInputs
 {
     float drive[3];        // 0..1 Velvet, Rust, Wire
-    float dbl, chorus;     // 0..1
+    float chorus, chrDepth; // 0..1
     int   echoMode;        // 0..3
     float feedback;        // 0..1 of its range
-    float size, dark;      // 0..1
+    float predelay, decay; // 0..1 of their ranges (decay: the knob's own log scale)
     int   hauntMode;       // 0..4
     float hauntDepth;      // 0..1
 };
@@ -59,9 +61,9 @@ public:
         }
         const int dq = q(in.drive[lastStage_], kDriveLevels);
         out[0] = norm(lastStage_ * kDriveLevels + dq, kDriveFrames);
-        out[1] = norm(q(in.dbl, kGhostSteps) * kGhostSteps + q(in.chorus, kGhostSteps), kGhostFrames);
+        out[1] = norm(q(in.chorus, kGhostSteps) * kGhostSteps + q(in.chrDepth, kGhostSteps), kGhostFrames);
         out[2] = norm(clampi(in.echoMode, 0, 3) * kEchoFb + q(in.feedback, kEchoFb), kEchoFrames);
-        out[3] = norm(q(in.size, kCryptSteps) * kCryptSteps + q(in.dark, kCryptSteps), kCryptFrames);
+        out[3] = norm(q(in.predelay, kCryptPre) * kCryptDecay + q(in.decay, kCryptDecay), kCryptFrames);
         out[4] = norm(clampi(in.hauntMode, 0, 4) * kHauntDepth + q(in.hauntDepth, kHauntDepth), kHauntFrames);
     }
 

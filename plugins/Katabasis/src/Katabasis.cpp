@@ -371,9 +371,9 @@ private:
     {
         kb::ViewInputs in;
         in.drive[0] = get(kVelDrive) * 0.01f; in.drive[1] = get(kRustDrive) * 0.01f; in.drive[2] = get(kWireDrive) * 0.01f;
-        in.dbl = get(kDouble) * 0.01f; in.chorus = get(kChrMix) * 0.01f;
+        in.chorus = get(kChrMix) * 0.01f; in.chrDepth = get(kChrDepth) * 0.01f;
         in.echoMode = getInt(kEchoMode); in.feedback = get(kFeedback) / 95.0f;
-        in.size = get(kSize) * 0.01f; in.dark = get(kDarkTail) * 0.01f;
+        in.predelay = get(kPredelay) / 250.0f; in.decay = getNormalised(kDecay);
         in.hauntMode = getInt(kHauntMode); in.hauntDepth = get(kHauntDepth) * 0.01f;
         float v[kNumViews];
         views_.update(in, v);
@@ -423,6 +423,40 @@ private:
         make("Abyss Hymn", {{kVelDrive, 10}, {kDouble, 40}, {kCryptMix, 55}, {kSize, 100}, {kDecay, 14.0f},
                             {kDarkTail, 100}, {kAbyss, 70}, {kDamping, 60}, {kHauntMode, 1}, {kHauntRate, 0.04f}});
         make("Clean Voice", {{kVelDrive, 0}, {kDriveMix, 0}, {kCryptMix, 0}});
+        // Metal (sync values: 0 = Free, then 1 + the division index: 1/16 = 5, 1/8 = 8, 1/8D = 10, 1/4 = 11, 1/4D = 13, 1/2 = 14).
+        make("Black Throat", {{kOutput, -3.0f}, {kLowCut, 180}, {kRoute, 0}, {kVelDrive, 35}, {kRustDrive, 70}, {kRustTone, 60}, {kWireDrive, 45},
+                              {kDriveMix, 100}, {kDouble, 50}, {kDetune, 18}, {kDblTime, 22}, {kEchoMix, 15}, {kEchoSync, 8},
+                              {kFeedback, 30}, {kEchoTone, 40}, {kCryptMix, 25}, {kSize, 80}, {kDecay, 4.5f}, {kDarkTail, 55}});
+        make("Death Growl", {{kLowCut, 70}, {kRoute, 1}, {kVelDrive, 70}, {kVelTone, 35}, {kRustDrive, 45}, {kRustTone, 30},
+                             {kDriveMix, 90}, {kDouble, 40}, {kDetune, 8}, {kDblTime, 26}, {kEchoMix, 0}, {kCryptMix, 18},
+                             {kSize, 55}, {kDecay, 2.2f}, {kAbyss, 35}, {kDarkTail, 40}, {kThrowDest, 1}});
+        make("Hellfire Screams", {{kLowCut, 150}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 50}, {kWireDrive, 60}, {kWireTone, 60},
+                                  {kDriveMix, 100}, {kDouble, 80}, {kDetune, 14}, {kDblWidth, 100}, {kChrMix, 15},
+                                  {kEchoMix, 0}, {kEchoSync, 11}, {kFeedback, 50}, {kThrowDest, 0}, {kCryptMix, 18}, {kSize, 70}});
+        make("Doom Sermon", {{kLowCut, 90}, {kVelDrive, 45}, {kVelTone, 40}, {kDriveMix, 80}, {kDouble, 30}, {kDetune, 10},
+                             {kEchoMix, 25}, {kEchoSync, 13}, {kFeedback, 42}, {kEchoTone, 35}, {kWobble, 25},
+                             {kCryptMix, 40}, {kSize, 90}, {kDecay, 8.0f}, {kDarkTail, 70}, {kDamping, 55}});
+        // Industrial
+        make("Machine Prayer", {{kLowCut, 300}, {kRoute, 0}, {kRustDrive, 40}, {kWireDrive, 80}, {kWireTone, 70}, {kDriveMix, 100},
+                                {kEchoMix, 30}, {kEchoMode, 2}, {kEchoSync, 5}, {kFeedback, 50}, {kEchoTone, 60},
+                                {kCryptMix, 10}, {kSize, 20}, {kDecay, 1.0f}, {kHauntMode, 4}, {kHauntRate, 4.0f}, {kHauntDepth, 60}});
+        make("Rust Belt PA", {{kLowCut, 420}, {kRoute, 2}, {kVelDrive, 30}, {kRustDrive, 75}, {kRustTone, 70}, {kWireDrive, 45},
+                              {kDriveMix, 100}, {kEchoMix, 20}, {kEchoMode, 0}, {kEchoSync, 8}, {kFeedback, 25},
+                              {kCryptMix, 12}, {kSize, 25}, {kDecay, 0.9f}, {kDamping, 70}});
+        make("Static Liturgy", {{kLowCut, 200}, {kWireDrive, 90}, {kWireTone, 55}, {kDriveMix, 60}, {kDouble, 25},
+                                {kChrMix, 30}, {kChrRate, 2.5f}, {kChrDepth, 70}, {kEchoMix, 25}, {kEchoMode, 1}, {kEchoSync, 7},
+                                {kFeedback, 45}, {kWobble, 40}, {kCryptMix, 15}, {kHauntMode, 2}, {kHauntRate, 1.5f}, {kHauntDepth, 70}});
+        // Ambient, reverb-heavy
+        make("Drowned Cathedral", {{kOutput, -5.5f}, {kVelDrive, 10}, {kDouble, 50}, {kDetune, 14}, {kChrMix, 35}, {kEchoMix, 25}, {kEchoMode, 1},
+                                   {kEchoSync, 13}, {kFeedback, 55}, {kEchoTone, 30}, {kCryptMix, 65}, {kSize, 100}, {kDecay, 16.0f},
+                                   {kPredelay, 60}, {kDamping, 55}, {kDarkTail, 80}, {kCryptMod, 60}, {kHauntMode, 3},
+                                   {kHauntRate, 0.08f}, {kHauntDepth, 60}});
+        make("Below The Choir", {{kOutput, -3.0f}, {kVelDrive, 8}, {kDouble, 60}, {kChrMix, 40}, {kChrDepth, 55}, {kEchoMix, 15}, {kEchoMode, 3},
+                                 {kEchoSync, 11}, {kFeedback, 40}, {kCryptMix, 60}, {kSize, 90}, {kDecay, 12.0f},
+                                 {kDarkTail, 100}, {kAbyss, 80}, {kDamping, 50}});
+        make("Endless Night", {{kOutput, -5.0f}, {kVelDrive, 5}, {kDouble, 20}, {kEchoMix, 30}, {kEchoSync, 14}, {kFeedback, 70}, {kEchoTone, 25},
+                               {kWobble, 30}, {kCryptMix, 70}, {kSize, 100}, {kDecay, 20.0f}, {kDarkTail, 90}, {kCryptMod, 50},
+                               {kHauntMode, 1}, {kHauntRate, 0.05f}, {kHauntDepth, 80}});
     }
 
     static mpc::PluginInfo makeInfo()

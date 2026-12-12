@@ -85,13 +85,13 @@ Each effect page has a small picture that redraws as you turn its knobs:
 | Page | Picture | Follows |
 |---|---|---|
 | DRIVE | A transfer curve and the waveform it makes, in the stage's colour (Velvet red, Rust orange, Wire blue, which throws sparks when pushed); beside it the route as a wiring diagram | the drive knob you touched last (12 steps each); Route |
-| GHOSTS | A choir of hooded doubles ("ONE MOUTH" up to "NINE MOUTHS") in a blue shimmer | Double (5 steps) x Chorus (5 steps) |
-| ECHO | The repeats as bars in L and R lanes, with a count ("6 RETURNS") | Echo Mode x Feedback (8 steps) |
-| CRYPT | A door in a velvet wall, darkness pouring from it ("SHALLOW" to "NO FLOOR") | Size (6 steps) x Dark Tail (6 steps) |
-| HAUNT | A figure and its wisps: still, orbiting, swarming, breathing or flickering side to side | Haunt mode x Haunt Depth (6 steps) |
+| GHOSTS | Pale hooded faces. As Double rises more of them appear, their eyes widen, their jaws drop and teeth come through; at the top they weep black and crack ("ONE MOUTH" ... "THEY ARE ALL SINGING"). Blue breath drifts over them with Chorus | Double (16 steps); Chorus x Chr Depth |
+| ECHO | A velvet hallway with a checker floor. Each repeat is a figure further down the hall, placed by the mode (single file, wall to wall, scattered, rising), with a count ("6 RETURNS"). The hall darkens as Echo goes down, the light on the floor turns from dying red to cold white with Echo Tone, the bulb swings with Wobble, a wall clock's pendulum lengthens with Echo Time (a brass plate shows the division when synced), and a figure at the front hushes you as Duck rises | Echo Mode x Feedback; Echo, Echo Tone, Wobble, Echo Time, Echo Sync, Duck |
+| CRYPT | "REVERB": a stone chamber, from a cell to a cathedral with Size, with rings of sound rising from the singer (more with Decay); velvet drapes soak it up with Damping, darkness and pale hands climb with Dark Tail, the floor opens with Abyss, a censer swings with Crypt Mod, two candles move apart with Crypt Width, frost and "FROZEN" with Freeze, and the chamber fades with less Crypt. Beside it, a "REVERB TAIL" envelope: the voice, the predelay gap, early reflections, the decay | every CRYPT knob; the envelope is Predelay x Decay |
+| HAUNT | A figure and its wisps: still, orbiting, swarming, breathing or flickering; candles mark the Spread, a "RATE" trace speeds up with Haunt Rate, blue fire bursts out while Throw is on, a picture shows where Throw sends the voice, and an eye opens or is sewn shut with Eye | Haunt x Haunt Depth; Spread, Haunt Rate, Throw, Throw To, Eye |
 
-They are picture strips bound to read-only parameters 60-64 (`src/kb_views.h` picks the frame). They follow the knobs
-with or without audio and only redraw when a knob crosses a step.
+Most layers are picture strips bound straight to their knob; the combined ones use read-only parameters 60-64
+(`src/kb_views.h` picks the frame). They follow the knobs with or without audio and only redraw when a knob crosses a step.
 
 ### Omens
 
@@ -112,7 +112,7 @@ read-only parameter (48 to 59). The audio thread measures levels; a worker threa
 too: the first build used `Meter` widgets, which showed only their peak-hold marks on Vox's Live III. The flame strips
 were seen moving on the device (2026-12-11).
 
-Skin memory: the images total about 1 MB on disk and about 150 MB once decoded (4 bytes a pixel), most of it the page
+Skin memory: the images total about 1 MB on disk and about 190 MB once decoded (4 bytes a pixel), most of it the page
 pictures. No strip is taller than 11,430 px (the knob strips; Open MPC warns that images over 16,384 px misdraw).
 
 Screen redraws cost the MPC's screen thread (Open MPC measured 25 to 55% of a core for one large strip at 15 fps).
@@ -137,7 +137,19 @@ The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT 
 | 18 | Dbl Width | 32-35 | Size, Decay (0.3..20 s), Predelay (0..250 ms), Damping | 65 | Eye Omen (read-only) |
 | 19 | Chorus (mix) | 36-39 | Dark Tail, Abyss, Crypt Mod, Crypt Width | | |
 
-Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice.
+Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice,
+then (added in the UI round 3, voiced on the rebuilt engine):
+- Metal: **Black Throat** (black-metal rasp: Rust and Wire in series, wide doubles, short dark room), **Death Growl**
+  (thick Velvet and Rust in parallel, tight doubles, a little Abyss under it; Throw goes to the Crypt),
+  **Hellfire Screams** (all three stages split, wide doubles; Throw for a quarter-note echo), **Doom Sermon** (warm
+  drive, dotted-quarter tape echo, a big dark hall).
+- Industrial: **Machine Prayer** (folded Wire, scattered 1/16 echoes, Flicker), **Rust Belt PA** (megaphone band-pass,
+  slap echo, small room), **Static Liturgy** (Wire fold with a fast chorus, ping-pong echo, Swarm).
+- Ambient: **Drowned Cathedral** (16 s hall, ping-pong echo, Breathe), **Below The Choir** (Dark Tail and Abyss at the
+  top, Rise echo), **Endless Night** (20 s tail with long half-note echoes, slow Orbit; hit Freeze on a held note).
+
+Offline with a synthetic voice every program stays within about 2 dB of the dry level, peaks below -2 dBFS and uses
+5 to 7% of a Xeon core. They were voiced by measurement, not by ear: tweak and re-save on the MPC.
 
 MPC Sample (Knob FX): knobs Drive (Velvet), Echo, Crypt; with SHIFT, Double, Dark Tail, Output.
 

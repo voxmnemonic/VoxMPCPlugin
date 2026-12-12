@@ -123,6 +123,8 @@ Release loop (per version):
 - No skin image taller than 16384 px (Open MPC: misdraws); 11430 px knob strips are proven. Keep the frame count x height under that.
 - The focus frame of a selected control is drawn over its Q-Link rectangle and covers what sits under it: leave the rows
   around controls (and the footer) clear. Katabasis's EYE row moved up from y 512 to 470 for this (2026-12-11).
+- A FilmStrip can bind straight to a user knob (`Parameter <n>`), not only to read-only params: layer several
+  transparent strips, one per knob, to make a scene that answers every knob without combinatorial frame counts.
 - A view value for an N-frame strip: send `(frame + 0.001) / (N - 1)` (clamped to 1), so the frame survives either
   floor or round in the host (`kb_views.h`).
 - Live III: A55 cores 0-3 slow, A76 cores 4-7 fast; pin heavy worker threads with `reference/open-mpc/fast_cores.h`.
@@ -163,3 +165,7 @@ Release loop (per version):
   on all drives, 16+16-line FDN Crypt with diffuser and shelving absorption, wandering doubler, BBD-style chorus, tape echo
   with per-repeat blur, phase-aligned dry Mix. No parameter changes. Offline: aliasing 30-60 dB lower, no runaway in 60 s
   max-feedback runs, switch clicks removed; CPU ~4.5% (default) to 7.2% (all max) of a Xeon 2.3 GHz core, not yet on a device.
+- 2026-12-12: Katabasis UI round 3 on the rebuilt engine: GHOSTS faces that open up with Double, ECHO hallway and CRYPT
+  chamber made of layered strips bound straight to each knob (plus view params for combinations), more HAUNT feedback,
+  10 new presets (metal, industrial, ambient; programs 8-17). No parameter changes. Skin ~190 MB decoded.
+  0 errors, 0 warnings, host_sim PASS. Not yet on the device.

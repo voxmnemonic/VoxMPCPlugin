@@ -422,7 +422,7 @@ def wings_frames():
 # Page pictures: film strips bound to the read-only View parameters, plus the
 # EYE page's omens. Frame layouts must match src/kb_views.h (checked below).
 # ---------------------------------------------------------------------------
-VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 25, "View Echo": 32, "View Crypt": 36, "View Haunt": 30}
+VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 16, "View Echo": 24, "View Crypt": 32, "View Haunt": 30}
 OMEN_FRAMES = 64
 OMENS = [("moth", 1, 12), ("eyes", 13, 8), ("figure", 21, 10), ("whisper", 31, 12), ("hand", 43, 10), ("bird", 53, 11)]
 STAGES = ["VELVET", "RUST", "WIRE"]
@@ -440,7 +440,7 @@ def check_views_header():
     import re
     c = {k: int(v) for k, v in re.findall(r"constexpr int (k\w+) = (\d+);", src)}
     want = {"View Drive": 3 * c["kDriveLevels"], "View Ghosts": c["kGhostSteps"] ** 2, "View Echo": 4 * c["kEchoFb"],
-            "View Crypt": c["kCryptSteps"] ** 2, "View Haunt": 5 * c["kHauntDepth"]}
+            "View Crypt": c["kCryptPre"] * c["kCryptDecay"], "View Haunt": 5 * c["kHauntDepth"]}
     omens = [tuple(map(int, m)) for m in re.findall(r"\{(\d+), (\d+)\}", src.split("kOmens[6]")[1].split(";")[0])]
     if want != VIEW_FRAMES or c["kOmenFrames"] != OMEN_FRAMES or omens != [(a, b) for _, a, b in OMENS]:
         sys.exit("make_skin.py and src/kb_views.h disagree on view frame layouts")
@@ -576,143 +576,6 @@ def route_frames():
     return frames, (810, 476)
 
 
-def ghost_frames():
-    frames = []
-    w, h = 128, 80
-    pairs = [(18, 0.8, 2), (33, 0.7, 1), (46, 0.6, 1), (57, 0.5, 0)]
-    for a in range(5):
-        for c in range(5):
-            im = plate(w, h)
-            d = ImageDraw.Draw(im)
-            for x in range(4, w - 4, 2):            # the floor
-                put(im, x, 66, P["v"][2])
-            for i in range(c * 2):                  # chorus: shimmer in the air
-                y0 = 16 + i * 6
-                amp = 0.6 + c * 0.7
-                for x in range(3, w - 3):
-                    y = int(round(y0 + amp * math.sin(x * 0.22 + i * 1.7)))
-                    if dith(x, y, 0.35 + 0.12 * c):
-                        put(im, x, y, P["tear"][0] if (x + i) % 5 else P["tear"][1])
-            for (off, sc, sh) in reversed(pairs[:a]):
-                for side in (-1, 1):
-                    cx = 64 + side * off
-                    top = 66 - int(60 * sc)
-                    if c:
-                        hooded(im, cx + side * (1 + c // 2), top, sc, 0, 110)
-                    hooded(im, cx, top, sc, sh)
-            hooded(im, 64, 66 - int(60 * 0.9), 0.9, 4)
-            if c >= 3:                              # glints in the shimmer
-                rnd = random.Random(a * 10 + c)
-                for _ in range(c * 3):
-                    put(im, rnd.randrange(6, w - 6), rnd.randrange(12, 60), P["tear"][2])
-            text_px(im, (w - text_w(MOUTHS[a])) // 2, 70, MOUTHS[a], rgba(P["bone"][1]))
-            frames.append(finish(im))
-    return frames, (684, 150)
-
-
-def echo_frames():
-    frames = []
-    w, h = 112, 72
-    for m in range(4):
-        for f in range(8):
-            im = plate(w, h)
-            fbr = 0.2 + 0.75 * f / 7
-            text_px(im, 12, 3, ECHO_MODES[m], rgba(P["red"]))
-            lanes = (32, 56)
-            text_px(im, 3, lanes[0] - 9, "L", rgba(P["bone"][0]))
-            text_px(im, 3, lanes[1] - 9, "R", rgba(P["bone"][0]))
-            for base in lanes:
-                for x in range(12, w - 3, 2):
-                    put(im, x, base, P["v"][2])
-
-            def bar(x, base, amp, col):
-                hh = int(round(amp * 16))
-                for y in range(base - hh, base):
-                    put(im, x, y, col); put(im, x + 1, y, col)
-                if amp > 0.3:
-                    put(im, x, base - hh, P["bone"][2]); put(im, x + 1, base - hh, P["bone"][2])
-            for base in lanes:
-                bar(13, base, 1.0, P["bone"][3])    # the voice itself
-            rnd = random.Random(m * 31 + f)
-            n, k, x = 0, 1, 20
-            while x < w - 5:
-                amp = fbr ** k
-                if amp < 0.06:
-                    break
-                col = P["red"] if k <= 1 else P["v"][max(3, 9 - k // 2)]
-                if m == 0:
-                    bar(x, lanes[0], amp, col); bar(x, lanes[1], amp, col)
-                elif m == 1:
-                    bar(x, lanes[k % 2], amp, col)
-                elif m == 2:
-                    jx = x + rnd.randrange(-2, 3)
-                    bar(jx, lanes[rnd.randrange(2)], amp * (0.6 + 0.4 * rnd.random()), col)
-                else:
-                    s = min(1.0, k / 6) * (1 if k % 2 else -1)
-                    bar(x, lanes[0], amp * (0.5 + 0.5 * s), col); bar(x, lanes[1], amp * (0.5 - 0.5 * s), col)
-                n += 1; k += 1; x += 6
-            cap = "NO RETURN" if n == 0 else ("1 RETURN" if n == 1 else "%d RETURNS" % n)
-            text_px(im, w - 4 - text_w(cap), 62, cap, rgba(P["bone"][1]))
-            frames.append(finish(im))
-    return frames, (714, 160)
-
-
-def crypt_frames():
-    frames = []
-    w, h = 72, 78        # 36 frames x 312 px stays under the 11430 px strip height proven on the device
-    cx = w // 2
-    for s in range(6):
-        for dk in range(6):
-            im = plate(w, h)
-            d = ImageDraw.Draw(im)
-            for y in range(11, 51):                 # velvet brick wall
-                for x in range(1, w - 1):
-                    row = (y - 11) // 4
-                    mortar = (y - 11) % 4 == 0 or (x + (row % 2) * 4) % 8 == 0
-                    put(im, x, y, P["v"][0] if mortar else P["v"][1 + (x * 7 + row * 3) % 3 // 2])
-            text_px(im, (w - text_w("DOWN")) // 2, 2, "DOWN", rgba(P["red"]))
-            dw = 10 + s * 5
-            x0, x1 = cx - dw // 2, cx + dw // 2
-            rad = dw // 2
-            yt = 30 + (5 - s) * 2
-            d.rectangle([x0, yt, x1, 50], fill=rgba(P["void"]))
-            d.pieslice([x0, yt - rad, x1, yt + rad], 180, 360, fill=rgba(P["void"]))
-            d.arc([x0 - 1, yt - rad - 1, x1 + 1, yt + rad + 1], 180, 360, fill=rgba(P["bone"][0]))
-            d.line([(x0 - 1, yt), (x0 - 1, 50)], fill=rgba(P["bone"][0]))
-            d.line([(x1 + 1, yt), (x1 + 1, 50)], fill=rgba(P["bone"][0]))
-            for k in range(3 + s * 2):              # stairs going away, getting darker
-                y = 48 - k * 3
-                half = dw // 2 - 1 - k
-                if y < yt - rad // 2 or half < 1:
-                    break
-                col = P["static"][1] if k < 2 else P["v"][max(0, 5 - k // 2)]
-                d.line([(cx - half, y), (cx + half, y)], fill=rgba(col))
-            for y in range(51, 70):                 # a lit floor, so the dark can be seen spilling over it
-                for x in range(1, w - 1):
-                    lv = 1 - (y - 51) / 19
-                    put(im, x, y, P["v"][3] if dith(x, y, lv) else P["v"][1])
-            L = dk * 4                                 # the dark tail, pouring down
-            for y in range(51, 51 + L):
-                t = (y - 51) / max(1, L)
-                half = dw // 2 + int(t * 12)
-                for x in range(cx - half, cx + half + 1):
-                    edge = abs(x - cx) / max(1, half)
-                    if dith(x, y, (1 - t ** 1.5) * (1.0 - 0.6 * edge)):
-                        put(im, x, y, P["void"])
-                    elif dith(x + 1, y, 0.25 * (1 - t)):
-                        put(im, x, y, P["v"][1])
-            if dk >= 3:
-                rnd = random.Random(s * 7 + dk)
-                for _ in range(dk * 2):
-                    put(im, rnd.randrange(cx - dw // 2, cx + dw // 2 + 1), rnd.randrange(52, 50 + L), P["tear"][0])
-            if dk == 5 and s == 5:                  # something looks back up
-                put(im, cx - 3, 62, P["red"]); put(im, cx + 3, 62, P["red"])
-            cap = DEPTHS[dk]
-            text_px(im, (w - text_w(cap)) // 2, 70, cap, rgba(P["bone"][1]))
-            frames.append(finish(im))
-    return frames, (948, 80)
-
-
 def haunt_frames():
     frames = []
     w, h = 112, 60
@@ -776,6 +639,723 @@ def haunt_frames():
                 wisp(*pt)
             frames.append(finish(im))
     return frames, (716, 236)
+
+# --- shared helpers for layered pictures ------------------------------------
+
+
+def clamp01(v):
+    return max(0.0, min(1.0, v))
+
+
+def blank(w, h):
+    return Image.new("RGBA", (w, h), (0, 0, 0, 0))
+
+
+def blit_dither(dst, src, level, ox=0, oy=0):
+    """Composite src onto dst through an ordered-dither mask (level 0..1): a pixel-art fade."""
+    if level <= 0:
+        return
+    sp = src.load()
+    for y in range(src.height):
+        for x in range(src.width):
+            p = sp[x, y]
+            if p[3] and (level >= 1 or dith(x + ox, y + oy, level)):
+                X, Y = x + ox, y + oy
+                if 0 <= X < dst.width and 0 <= Y < dst.height:
+                    dst.putpixel((X, Y), p)
+
+
+def ellipse_fill(im, cx, cy, rx, ry, col, level=1.0):
+    for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
+        for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
+            if rx > 0 and ry > 0 and ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0 and dith(x, y, level):
+                put(im, x, y, col)
+
+
+def candle(im, x, y, lit=1.0):
+    """A small candle whose flame sits at (x, y)."""
+    for k in range(1, 6):
+        put(im, x, y + k, P["bone"][1] if k < 5 else P["bone"][0])
+    put(im, x, y, P["flame"]); put(im, x, y - 1, P["ember"])
+    if lit > 0.5:
+        for (dx, dy) in ((-1, 0), (1, 0), (0, -2)):
+            put(im, x + dx, y + dy, P["red"], 150)
+
+# --- GHOSTS: faces that open up as Double rises ------------------------------
+GHOST_ORIGIN = (174, 24)      # low-res page coords
+GHOST_SIZE = (120, 92)
+DOUBLE_FRAMES = 16
+CHORUS_SIZE = (120, 40)
+
+
+def face(im, cx, cy, s, o, seed=0, robe_to=None):
+    """A hooded face. o = 0 (calm: slit eyes, closed mouth) .. 1 (eyes wide, jaw hanging, teeth)."""
+    rnd = random.Random(seed)
+    fw, fh = 15 * s, 20 * s
+    jaw = fh * (1 + 0.35 * o)
+    # hood and robe
+    top = cy - fh - 6 * s
+    bottom = robe_to if robe_to is not None else cy + jaw + 6 * s
+    for y in range(int(top), int(bottom) + 1):
+        if y < cy - fh * 0.2:
+            t = (y - top) / max(1, (cy - fh * 0.2 - top))
+            half = (fw + 5 * s) * math.sqrt(max(0.0, t * (2 - t))) if t < 1 else fw + 5 * s
+        else:
+            half = fw + 5 * s + max(0, y - (cy + jaw * 0.6)) * 0.8
+        for x in range(int(cx - half), int(cx + half) + 1):
+            edge = abs(x - cx) / max(1, half)
+            sh = 2 + int(2 * (1 - edge)) + (1 if edge > 0.9 else 0)
+            put(im, x, y, P["v"][min(9, sh)])
+    # the face
+    for y in range(int(cy - fh), int(cy + jaw) + 1):
+        ry = fh if y < cy else jaw
+        for x in range(int(cx - fw), int(cx + fw) + 1):
+            e = ((x - cx) / fw) ** 2 + ((y - cy) / ry) ** 2
+            if e <= 1.0:
+                col = P["bone"][2] if e < 0.45 else P["bone"][1]
+                if y < cy - fh * 0.45:              # shadow of the hood
+                    col = P["bone"][0] if dith(x, y, 0.6) else P["static"][1]
+                if e > 0.82:
+                    col = P["bone"][0]
+                put(im, x, y, col)
+    # eyes
+    ey = cy - fh * 0.15
+    ew, eh = 1.6 + 2.6 * o * s + 0.6 * s, 0.35 + 2.8 * o * s
+    for side in (-1, 1):
+        ex = cx + side * fw * 0.42
+        ellipse_fill(im, ex, ey, ew + 1.5 * s, eh + 1.2 * s + 0.6, P["v"][0])      # socket
+        if eh < 0.9:
+            for x in range(int(ex - ew), int(ex + ew) + 1):
+                put(im, x, ey, P["v"][6])
+            put(im, ex, ey, P["red"])
+        else:
+            ellipse_fill(im, ex, ey, ew, eh, P["bone"][3])
+            if o > 0.8:                               # bloodshot
+                for _ in range(int(6 * s)):
+                    a = rnd.random() * 2 * math.pi
+                    put(im, ex + math.cos(a) * ew * 0.8, ey + math.sin(a) * eh * 0.8, P["red"])
+            pr = max(0.5, 1.4 * s * (1 - 0.6 * o))   # pupils shrink as it stares
+            ellipse_fill(im, ex, ey + 0.3, pr, pr, P["red"] if o > 0.5 else P["void"])
+            put(im, ex, ey, P["void"] if o > 0.5 else P["red"])
+        if o > 0.7:                                   # black tears
+            for k in range(int((o - 0.7) * 50 * s)):
+                put(im, ex + (1 if k % 7 > 4 else 0) * side, ey + eh + 1 + k, P["void"])
+    # mouth
+    mw = fw * (0.26 + 0.24 * o)
+    mh = 0.5 + o * jaw * 0.62
+    my = cy + jaw * 0.42
+    if mh < 1.5:
+        for x in range(int(cx - mw), int(cx + mw) + 1):
+            put(im, x, my + (1 if abs(x - cx) > mw * 0.6 else 0), P["v"][0])
+    else:
+        mt, mb = my - mh * 0.3, my + mh * 0.7
+        ellipse_fill(im, cx, (mt + mb) / 2, mw, (mb - mt) / 2, P["void"])
+        ellipse_fill(im, cx, mb - (mb - mt) * 0.22, mw * 0.5, (mb - mt) * 0.14, P["v"][4])   # throat
+        t = clamp01((o - 0.2) / 0.8)
+        if t > 0:
+            gum = P["v"][6]
+            for x in range(int(cx - mw * 0.9), int(cx + mw * 0.9) + 1):
+                rows = math.sqrt(max(0.0, 1 - ((x - cx) / mw) ** 2))
+                yt = (mt + mb) / 2 - (mb - mt) / 2 * rows
+                yb = (mt + mb) / 2 + (mb - mt) / 2 * rows
+                if t > 0.3:
+                    put(im, x, yt, gum); put(im, x, yb, gum)
+                if (x - int(cx)) % 2 == 0:
+                    L = 1 + t * (mb - mt) * 0.3 + rnd.choice((0, 0, 1)) * t * 2
+                    if abs(abs(x - cx) - mw * 0.5) < 1 and t > 0.55:
+                        L += 2 + 2 * t * s                    # fangs
+                    for k in range(int(L)):
+                        put(im, x, yt + 1 + k, P["bone"][3] if k < L - 1 else P["bone"][2])
+                    for k in range(int(L * 0.7)):
+                        put(im, x, yb - 1 - k, P["bone"][3] if k < L * 0.7 - 1 else P["bone"][2])
+    if o > 0.85:                                      # the face starts to crack
+        for side in (-1, 1):
+            x, y = cx + side * fw * 0.6, ey + eh
+            for k in range(int(6 * s)):
+                put(im, x, y, P["static"][1])
+                x += side * rnd.choice((0, 1)); y += 1
+
+
+GHOST_PAIRS = [(32, 40, 0.7, 1), (50, 36, 0.55, 5), (20, 22, 0.45, 9)]   # (x offset, cy, scale, first frame)
+
+
+def ghost_face_frames():
+    frames = []
+    w, h = GHOST_SIZE
+    for f in range(DOUBLE_FRAMES):
+        o = f / (DOUBLE_FRAMES - 1)
+        im = blank(w, h)
+        ImageDraw.Draw(im).rectangle([0, 0, w - 1, h - 1], fill=rgba(P["void"]))
+        shown = 0
+        for (dx, cy, sc, first) in (GHOST_PAIRS[2], GHOST_PAIRS[1], GHOST_PAIRS[0]):
+            lv = clamp01((f - first + 1) / 3)
+            if lv <= 0:
+                continue
+            shown += 1 if lv > 0.5 else 0
+            for side in (-1, 1):
+                tmp = blank(w, h)
+                face(tmp, 60 + side * dx, cy, sc, clamp01(o * 1.12), seed=first * 3 + side, robe_to=82)
+                blit_dither(im, tmp, lv)
+        face(im, 60, 38, 1.0, o, seed=1, robe_to=82)
+        d = ImageDraw.Draw(im)
+        d.rectangle([0, 83, w - 1, h - 1], fill=rgba(P["void"]))
+        cap = "THEY ARE ALL SINGING" if f == DOUBLE_FRAMES - 1 else MOUTHS[min(4, shown)]
+        text_px(im, (w - text_w(cap)) // 2, 84, cap, rgba(P["red"] if f == DOUBLE_FRAMES - 1 else P["bone"][1]))
+        frm = plate(w, h)
+        frm.alpha_composite(im.crop((1, 1, w - 1, h - 1)), (1, 1))
+        frames.append(finish(frm))
+    return frames, (GHOST_ORIGIN[0] * PX, GHOST_ORIGIN[1] * PX)
+
+
+def ghost_shimmer_frames():
+    """View Ghosts: chorus mix (4) x chorus depth (4): blue breath drifting over the heads."""
+    frames = []
+    w, h = CHORUS_SIZE
+    for c in range(4):
+        for dp in range(4):
+            im = blank(w, h)
+            for i in range(c * 2):
+                y0 = 6 + i * 5
+                amp = 0.5 + dp * 1.4
+                for x in range(2, w - 2):
+                    y = int(round(y0 + amp * math.sin(x * (0.16 + 0.03 * dp) + i * 1.9)))
+                    if dith(x + i, y, 0.3 + 0.1 * c):
+                        put(im, x, y, P["tear"][0] if (x + i) % 5 else P["tear"][1])
+            rnd = random.Random(c * 4 + dp)
+            for _ in range(c * dp * 2):
+                put(im, rnd.randrange(3, w - 3), rnd.randrange(2, h - 2), P["tear"][2])
+            frames.append(scanlines(up(im, PX)))
+    return frames, ((GHOST_ORIGIN[0]) * PX, (GHOST_ORIGIN[1] + 2) * PX)
+
+# --- ECHO: a corridor where your voice comes back ----------------------------
+COR = (168, 14, 302, 140)          # corridor box (low-res page coords)
+VP_BACK = (225, 48, 245, 72)       # the far doorway
+
+
+def corridor_ring(d):
+    """The corridor's cross-section rectangle at depth d (0 = front, 1 = far door)."""
+    return tuple(a + (b - a) * d for a, b in zip(COR, VP_BACK))
+
+
+def draw_corridor(img):
+    """Static: a velvet hallway with a checker floor, drawn into the ECHO page background."""
+    x0, y0, x1, y1 = COR
+    bx0, by0, bx1, by1 = VP_BACK
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            ds = {"floor": (y1 - y) / (y1 - by1), "ceil": (y - y0) / (by0 - y0),
+                  "left": (x - x0) / (bx0 - x0), "right": (x1 - x) / (x1 - bx1)}
+            side = min(ds, key=ds.get)
+            d = ds[side]
+            if d >= 1:
+                put(img, x, y, P["void"]); continue
+            z = 1 / (1 - d * 0.93)
+            band = int(z * 2.2)
+            fade = (1 - d) ** 0.8
+            if side == "floor":
+                rx0, _, rx1, _ = corridor_ring(d)
+                u = (x - (rx0 + rx1) / 2) / max(1, (rx1 - rx0) / 2)
+                on = (band + int((u + 1) * 4)) % 2 == 0
+                col = P["bone"][1] if on else P["static"][0]
+            elif side == "ceil":
+                col = P["v"][1] if band % 3 else P["v"][2]
+            else:
+                col = P["v"][4] if band % 2 else P["v"][2]
+            col = tuple(int(c * fade) for c in col)
+            if side in ("left", "right") and band % 4 == 3:
+                col = tuple(int(c * fade) for c in P["bone"][0])   # door frames along the walls
+            put(img, x, y, col)
+    d = ImageDraw.Draw(img)
+    d.rectangle(list(COR), outline=rgba(P["v"][3]))
+
+
+ECHO_FIG = (168, 40, 135, 101)     # figures layer: x, y, w, h (low-res)
+
+
+def echo_figure_frames():
+    """View Echo: mode (4) x feedback (6). Each repeat is a figure further down the corridor."""
+    frames = []
+    fx, fy, w, h = ECHO_FIG
+    for m in range(4):
+        for f in range(6):
+            im = blank(w, h)
+            fbr = 0.25 + 0.7 * f / 5
+            rnd = random.Random(m * 17 + f)
+            n, k = 0, 1
+            figs = []
+            while True:
+                amp = fbr ** k
+                d = 1 - 0.85 * 0.75 ** (k - 1)      # each return further down the hall
+                if amp < 0.08 or d > 0.93:
+                    break
+                rx0, ry0, rx1, ry1 = corridor_ring(d)
+                half = (rx1 - rx0) / 2
+                lat = 0.14 * (1 if k % 2 else -1)   # straight: in single file, peeking past each other
+                lift = 0
+                if m == 1:
+                    lat = 0.45 if k % 2 else -0.45
+                elif m == 2:
+                    lat = rnd.uniform(-0.6, 0.6)
+                elif m == 3:
+                    lat = (0.12 * k) * (1 if k % 2 else -1); lift = k * 2.5 * (1 - d)
+                figs.append(((rx0 + rx1) / 2 + lat * half, ry1 - lift, 1 - d, amp))
+                n += 1; k += 1
+            for (cx, feet, sc, amp) in reversed(figs):     # far ones first
+                hgt = 60 * sc * 0.65
+                tmp = blank(w, h)
+                hooded(tmp, int(cx - fx), int(feet - hgt - fy), sc * 0.65, 2)
+                blit_dither(im, tmp, min(1.0, amp * 1.3))
+            d = ImageDraw.Draw(im)
+            cap = "NO RETURN" if n == 0 else ("1 RETURN" if n == 1 else "%d RETURNS" % n)
+            d.rectangle([1, h - 9, w - 2, h - 2], fill=rgba(P["void"]))
+            text_px(im, 3, h - 8, ECHO_MODES[m], rgba(P["red"]))
+            text_px(im, w - 3 - text_w(cap), h - 8, cap, rgba(P["bone"][1]))
+            frames.append(scanlines(up(im, PX)))
+    return frames, (fx * PX, fy * PX)
+
+
+def echo_veil_frames():
+    """Echo (mix): the less echo, the darker the corridor."""
+    frames = []
+    x0, y0, x1, y1 = COR
+    w, h = x1 - x0 + 1, y1 - y0 + 1
+    for i in range(6):
+        im = blank(w, h)
+        lv = (1 - i / 5) * 0.9
+        for y in range(1, h - 1):
+            for x in range(1, w - 1):
+                if dith(x, y, lv):
+                    put(im, x, y, P["void"])
+        frames.append(up(im, PX))
+    return frames, (x0 * PX, y0 * PX)
+
+
+def echo_glow_frames():
+    """Echo Tone: the colour of the light on the floor (dark = dying red, bright = cold white)."""
+    frames = []
+    w, h = 90, 34
+    for i in range(6):
+        t = i / 5
+        col = tuple(int(a + (b - a) * t) for a, b in zip(P["v"][6], (176, 226, 255)))
+        im = blank(w, h)
+        for y in range(h):
+            for x in range(w):
+                e = ((x - w / 2) / (w / 2)) ** 2 + ((y - h * 0.55) / (h * 0.45)) ** 2
+                if e < 1 and dith(x, y, (1 - e) * (0.35 + 0.25 * t)):
+                    put(im, x, y, col)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (190 * PX, 104 * PX)
+
+
+def echo_bulb_frames():
+    """Wobble: the bulb hanging over the corridor swings (ghost positions show the arc)."""
+    frames = []
+    w, h = 40, 26
+    px0, py0, L = 20, 0, 15
+    for i in range(6):
+        im = blank(w, h)
+        amp = math.radians(38 * i / 5)
+        for g, a in enumerate((-amp, -amp * 0.5, amp * 0.5, amp)):
+            if amp == 0:
+                break
+            bx, by = px0 + math.sin(a) * L, py0 + math.cos(a) * L
+            put(im, bx, by, P["bone"][0])
+        bx, by = px0 + math.sin(amp) * L, py0 + math.cos(amp) * L
+        for k in range(L):
+            put(im, px0 + math.sin(amp) * k, py0 + math.cos(amp) * k, P["static"][1])
+        ellipse_fill(im, bx, by + 1, 1.6, 1.6, P["bone"][3])
+        put(im, bx, by + 1, P["flash"])
+        for (dx, dy) in ((-2, 1), (2, 1), (0, 3)):
+            put(im, bx + dx, by + dy, P["flame"], 120)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (215 * PX, 15 * PX)
+
+
+def echo_clock_frames():
+    """Echo Time: a clock on the wall; the longer the echo, the longer the pendulum."""
+    frames = []
+    w, h = 22, 40
+    for i in range(12):
+        t = i / 11
+        im = blank(w, h)
+        d = ImageDraw.Draw(im)
+        d.rectangle([3, 0, w - 4, h - 1], fill=rgba(P["v"][1]), outline=rgba(P["bone"][0]))
+        cx, cy, r = w // 2, 9, 6
+        ellipse_fill(im, cx, cy, r, r, P["bone"][2])
+        for a in range(0, 360, 30):
+            put(im, cx + math.cos(math.radians(a)) * (r - 1), cy + math.sin(math.radians(a)) * (r - 1), P["bone"][0])
+        a = math.radians(-90 + 330 * t)
+        for k in range(r - 1):
+            put(im, cx + math.cos(a) * k, cy + math.sin(a) * k, P["void"])
+        for k in range(3):
+            put(im, cx, cy - k, P["red"])
+        L = 4 + int(t * 20)
+        d.line([(cx, 16), (cx, 16 + L)], fill=rgba(P["bone"][0]))
+        ellipse_fill(im, cx, 17 + L, 1.5, 1.5, P["flame"] if t > 0.5 else P["bone"][1])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (172 * PX, 56 * PX)
+
+
+def echo_sync_frames(names):
+    """Echo Sync: a brass plate over the clock face with the division; nothing when Free."""
+    frames = []
+    w, h = 32, 11
+    for i, nm in enumerate(names):
+        im = blank(w, h)
+        if i > 0:
+            d = ImageDraw.Draw(im)
+            d.rectangle([0, 0, w - 1, h - 1], fill=rgba(P["v"][0]), outline=rgba(P["bone"][2]))
+            text_px(im, (w - text_w(nm)) // 2, 2, nm, rgba(P["flame"]))
+        frames.append(scanlines(up(im, PX)))
+    return frames, (167 * PX, 59 * PX)
+
+
+def echo_hush_frames():
+    """Duck: something at the front puts a finger to its lips."""
+    frames = []
+    w, h = 24, 44
+    for i in range(6):
+        im = blank(w, h)
+        if i:
+            tmp = blank(w, h)
+            hooded(tmp, 12, 4, 0.55, 2)
+            for y in range(20, 30):                        # pale finger over the mouth
+                put(tmp, 12, y, P["bone"][3]); put(tmp, 13, y, P["bone"][2])
+            for y in range(28, 33):
+                for x in range(10, 16):
+                    put(tmp, x, y, P["bone"][1])
+            blit_dither(im, tmp, i / 5)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (276 * PX, 96 * PX)
+
+# --- CRYPT: a vaulted chamber where the sound rings ---------------------------
+CH = (238, 12, 68, 128)            # chamber: x, y, w, h (low-res page coords)
+SINGER = (24, 116)                 # inside the chamber
+MOUTH = (24, 104)
+
+
+def crypt_room_frames():
+    """Size: from a cell to a cathedral. Stone, a vault, pillars when it is big, the singer."""
+    frames = []
+    _, _, w, h = CH
+    for s in range(6):
+        im = plate(w, h)
+        for y in range(1, h - 1):                           # stone blocks
+            for x in range(1, w - 1):
+                row = y // 5
+                mortar = y % 5 == 0 or (x + (row % 2) * 5) % 10 == 0
+                put(im, x, y, P["static"][0] if mortar else (P["static"][1] if (x * 3 + row * 7) % 11 else P["static"][2]))
+        aw = 26 + s * 8
+        x0, x1 = w // 2 - aw // 2, w // 2 + aw // 2
+        yt = 64 - s * 9
+        d = ImageDraw.Draw(im)
+        d.rectangle([x0, yt, x1, 116], fill=rgba(P["v"][0]))
+        d.pieslice([x0, yt - aw // 2, x1, yt + aw // 2], 180, 360, fill=rgba(P["v"][0]))
+        for k in range(0, 3):                               # vault ribs
+            d.arc([x0 + k * 4, yt - aw // 2 + k * 4, x1 - k * 4, yt + aw // 2 - k * 4], 180, 360, fill=rgba(P["v"][2 + k]))
+        if s >= 3:
+            for px_ in (x0 + 4, x1 - 6):
+                d.rectangle([px_, yt, px_ + 2, 115], fill=rgba(P["static"][1]))
+        for y in range(116, h - 1):                         # floor
+            for x in range(1, w - 1):
+                put(im, x, y, P["bone"][0] if (x // 4 + y // 2) % 2 else P["static"][0])
+        hooded(im, SINGER[0], SINGER[1] - 17, 0.28, 3)
+        text_px(im, (w - text_w("REVERB")) // 2, 3, "REVERB", rgba(P["red"]))
+        frames.append(finish(im))
+    return frames, (CH[0] * PX, CH[1] * PX)
+
+
+def crypt_wave_frames():
+    """Decay: rings of sound rising from the singer; the longer the decay, the more rings."""
+    frames = []
+    _, _, w, h = CH
+    for k in range(8):
+        im = blank(w, h)
+        n = 2 + k
+        for i in range(n):
+            r = 6 + i * 7
+            lv = 1 - i / (n + 1)
+            col = P["bone"][3] if i < 2 else P["bone"][2] if i < 4 else P["bone"][1] if i < 7 else P["bone"][0]
+            for a in range(180, 361, 2):
+                x = MOUTH[0] + r * math.cos(math.radians(a)) * 1.2
+                y = MOUTH[1] + r * math.sin(math.radians(a))
+                if 1 <= x < w - 1 and 12 <= y < h - 1 and dith(int(x), int(y), lv):
+                    put(im, x, y, col)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (CH[0] * PX, CH[1] * PX)
+
+
+def crypt_drape_frames():
+    """Damping: heavy velvet hangs from the walls and soaks up the bright end."""
+    frames = []
+    _, _, w, h = CH
+    for i in range(6):
+        im = blank(w, h)
+        L = 4 + i * 16
+        for side in (0, 1):
+            for y in range(12, 12 + L):
+                hem = (12 + L - y)
+                wd = 9 if hem > 4 else 9 - (4 - hem) * 2
+                for k in range(max(1, wd)):
+                    x = 1 + k if side == 0 else w - 2 - k
+                    put(im, x, y, P["v"][4 + int(2 * (1 + math.sin((k + y * 0.2) * 1.3)))])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (CH[0] * PX, CH[1] * PX)
+
+
+def crypt_dark_frames():
+    """Dark Tail: darkness climbs the walls, and at the top of the knob, pale hands reach out of it."""
+    frames = []
+    _, _, w, h = CH
+    for i in range(6):
+        im = blank(w, h)
+        H = i * 18
+        for y in range(h - 2, h - 2 - H, -1):
+            t = (h - 2 - y) / max(1, H)
+            for x in range(1, w - 1):
+                if dith(x, y, (1 - t) * 0.95):
+                    put(im, x, y, P["void"])
+        if i >= 3:
+            rnd = random.Random(i)
+            for _ in range(i - 1):
+                x = rnd.randrange(6, w - 6)
+                top = h - 2 - int(H * (0.5 + 0.3 * rnd.random()))
+                for y in range(top, h - 2):
+                    put(im, x, y, P["bone"][0])
+                for f in (-2, -1, 1, 2):
+                    for k in range(3 - abs(f) // 2):
+                        put(im, x + f, top - k, P["bone"][0])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (CH[0] * PX, CH[1] * PX)
+
+
+def crypt_pit_frames():
+    """Abyss: the floor opens; something an octave down glows at the bottom."""
+    frames = []
+    w, h = 30, 14
+    for i in range(6):
+        im = blank(w, h)
+        hw = i * 2.6
+        for y in range(1, h):
+            for x in range(w):
+                if abs(x - w / 2) <= hw * (1 - y / (h * 1.6)):
+                    put(im, x, y, P["v"][min(9, 2 + y // 2)] if y > h - 4 and i > 2 else P["void"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((CH[0] + 30) * PX, (CH[1] + 114) * PX)
+
+
+def crypt_censer_frames():
+    """Crypt Mod: a censer on a chain swings from the vault and trails smoke."""
+    frames = []
+    w, h = 30, 40
+    for i in range(6):
+        im = blank(w, h)
+        a = math.radians(30 * i / 5)
+        L = 26
+        for g in (-1, 1):
+            if i:
+                put(im, 15 + math.sin(g * a) * L, math.cos(a) * L, P["static"][1])
+        for k in range(L):
+            put(im, 15 + math.sin(a) * k, math.cos(a) * k, P["static"][2] if k % 2 else P["static"][1])
+        bx, by = 15 + math.sin(a) * L, math.cos(a) * L
+        ellipse_fill(im, bx, by + 2, 2.2, 2, P["bone"][1])
+        put(im, bx, by + 2, P["ember"])
+        for k in range(i * 2):
+            put(im, bx - math.sin(a) * k * 0.8 + (k % 2), by - 1 - k, P["static"][2] if k < 4 else P["static"][1])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((CH[0] + 19) * PX, (CH[1] + 12) * PX)
+
+
+def crypt_candle_frames():
+    """Crypt Width: two candles on the floor, further apart as the tail gets wider."""
+    frames = []
+    _, _, w, _ = CH
+    for i in range(6):
+        im = blank(w, 10)
+        off = 6 + i * 5
+        for x in (w // 2 - off, w // 2 + off):
+            candle(im, min(w - 2, max(1, x)), 2)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (CH[0] * PX, (CH[1] + 106) * PX)
+
+
+def crypt_freeze_frames():
+    """Freeze: frost over everything and the word FROZEN."""
+    frames = []
+    _, _, w, h = CH
+    for i in range(2):
+        im = blank(w, h)
+        if i:
+            rnd = random.Random(3)
+            for y in range(1, h - 1):
+                for x in range(1, w - 1):
+                    e = min(x, y, w - 1 - x, h - 1 - y)
+                    if e < 9 and rnd.random() < (9 - e) / 14:
+                        put(im, x, y, P["tear"][2] if rnd.random() < 0.4 else P["tear"][1])
+            ImageDraw.Draw(im).rectangle([w // 2 - 20, 54, w // 2 + 20, 64], fill=rgba(P["void"]))
+            text_px(im, (w - text_w("FROZEN")) // 2, 56, "FROZEN", rgba(P["tear"][2]))
+        frames.append(scanlines(up(im, PX)))
+    return frames, (CH[0] * PX, CH[1] * PX)
+
+
+def crypt_veil_frames():
+    """Crypt (mix): with less reverb, the chamber fades into the dark."""
+    frames = []
+    _, _, w, h = CH
+    for i in range(6):
+        im = blank(w, h)
+        lv = (1 - i / 5) * 0.85
+        for y in range(12, h - 1):
+            for x in range(1, w - 1):
+                if dith(x, y, lv):
+                    put(im, x, y, P["void"])
+        frames.append(up(im, PX))
+    return frames, (CH[0] * PX, CH[1] * PX)
+
+
+def crypt_graph_frames():
+    """View Crypt: predelay (4) x decay (8) as an envelope: the voice, a gap, then the tail."""
+    frames = []
+    w, h = 68, 58
+    for p in range(4):
+        for k in range(8):
+            im = plate(w, h)
+            text_px(im, (w - text_w("REVERB TAIL")) // 2, 2, "REVERB TAIL", rgba(P["bone"][1]))
+            base = 48
+            d = ImageDraw.Draw(im)
+            d.line([(3, base), (w - 4, base)], fill=rgba(P["v"][3]))
+            d.rectangle([4, base - 34, 5, base - 1], fill=rgba(P["bone"][3]))       # the voice
+            gap = 2 + p * 5
+            x0 = 6 + gap
+            for e in range(4):                                                     # early reflections
+                put(im, x0 + e * 2, base - 1 - (18 - e * 3), P["bone"][2])
+                for y in range(base - 1 - (18 - e * 3), base):
+                    put(im, x0 + e * 2, y, P["bone"][0])
+            L = 8 + k * 7
+            prev = None
+            for x in range(x0, min(w - 3, x0 + L + 1)):
+                t = (x - x0) / L
+                y = base - 1 - int(24 * math.exp(-4.6 * t))
+                for yy in range(y + 1, base):
+                    if dith(x, yy, 0.45):
+                        put(im, x, yy, P["v"][6])
+                put(im, x, y, P["red"])
+                if prev is not None and abs(prev - y) > 1:
+                    for yy in range(min(prev, y), max(prev, y)):
+                        put(im, x, yy, P["red"])
+                prev = y
+            if gap >= 7:
+                text_px(im, 6, base + 2, "PRE", rgba(P["bone"][0]))
+            text_px(im, w - 4 - text_w("DECAY"), base + 2, "DECAY", rgba(P["bone"][0]))
+            frames.append(finish(im))
+    return frames, (165 * PX, 88 * PX)
+
+# --- HAUNT extras -------------------------------------------------------------
+HAUNT_SCENE = (179, 59, 112, 60)
+
+
+def haunt_rate_frames():
+    """Haunt Rate: a spirit trace; faster motion, more cycles."""
+    frames = []
+    w, h = 112, 22
+    for i in range(10):
+        im = plate(w, h)
+        text_px(im, 3, 2, "RATE", rgba(P["bone"][0]))
+        cyc = 0.6 * 1.5 ** i
+        prev = None
+        for x in range(30, w - 3):
+            y = int(round(12 + 6 * math.sin((x - 30) / (w - 33) * cyc * 2 * math.pi)))
+            if prev is not None:
+                for yy in range(min(prev, y), max(prev, y) + 1):
+                    put(im, x, yy, P["tear"][1])
+            put(im, x, y, P["tear"][2])
+            prev = y
+        frames.append(finish(im))
+    return frames, (HAUNT_SCENE[0] * PX, (HAUNT_SCENE[1] + 63) * PX)
+
+
+def haunt_spread_frames():
+    """Spread: two candles mark how far apart the wisps may roam."""
+    frames = []
+    _, _, w, h = HAUNT_SCENE
+    for i in range(8):
+        im = blank(w, h)
+        off = 12 + i * 5.5
+        for x in (w / 2 - off, w / 2 + off):
+            candle(im, int(x), 45)
+            for y in range(12, 44, 3):
+                put(im, x, y, P["v"][4])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (HAUNT_SCENE[0] * PX, HAUNT_SCENE[1] * PX)
+
+
+def haunt_throw_frames():
+    """Throw: the figure flings the voice out in a burst of blue fire."""
+    frames = []
+    _, _, w, h = HAUNT_SCENE
+    cx, cy = w // 2, 30
+    for i in range(2):
+        im = blank(w, h)
+        if i:
+            for a in range(0, 360, 15):
+                for r in range(16, 30, 2):
+                    if dith(r, a, 1 - (r - 16) / 16):
+                        put(im, cx + math.cos(math.radians(a)) * r * 1.6, cy + math.sin(math.radians(a)) * r * 0.7,
+                            P["tear"][2] if r < 20 else P["tear"][1])
+            text_px(im, w - 4 - text_w("THROW"), 2, "THROW", rgba(P["red"]))
+        frames.append(scanlines(up(im, PX)))
+    return frames, (HAUNT_SCENE[0] * PX, HAUNT_SCENE[1] * PX)
+
+
+def haunt_dest_frames():
+    """Throw To: where the voice goes: a corridor, a door, or both."""
+    frames = []
+    w, h = 64, 44
+    for dsel in range(3):
+        im = plate(w, h)
+        d = ImageDraw.Draw(im)
+
+        def corridor(x0):
+            for k in range(4):
+                d.rectangle([x0 + k * 3, 4 + k * 3, x0 + 22 - k * 3, 30 - k * 3], outline=rgba(P["v"][7 - k]))
+
+        def door(x0):
+            d.rectangle([x0 + 4, 12, x0 + 18, 30], fill=rgba(P["void"]), outline=rgba(P["bone"][0]))
+            d.arc([x0 + 4, 5, x0 + 18, 19], 180, 360, fill=rgba(P["bone"][0]))
+            for k in range(3):
+                d.line([(x0 + 6 + k, 28 - k * 4), (x0 + 16 - k, 28 - k * 4)], fill=rgba(P["static"][1]))
+        if dsel == 0:
+            corridor(20)
+        elif dsel == 1:
+            door(20)
+        else:
+            corridor(6); door(34)
+        cap = ["ECHOES", "THE CRYPT", "BOTH"][dsel]
+        text_px(im, (w - text_w(cap)) // 2, 34, cap, rgba(P["bone"][1]))
+        frames.append(finish(im))
+    return frames, (92 * PX, 88 * PX)
+
+
+def haunt_eye_frames():
+    """Eye: open and watching, or sewn shut."""
+    frames = []
+    w, h = 40, 20
+    for i in range(2):
+        im = blank(w, h)
+        cx, cy = w // 2, h // 2
+        if i:
+            ellipse_fill(im, cx, cy, 14, 6, P["bone"][3])
+            ellipse_fill(im, cx, cy, 5, 5, P["red"])
+            ellipse_fill(im, cx, cy, 2, 3, P["void"])
+            put(im, cx - 2, cy - 2, P["flash"])
+        else:
+            for x in range(cx - 14, cx + 15):
+                put(im, x, cy + int(2 * (1 - ((x - cx) / 14) ** 2)), P["bone"][1])
+            for x in range(cx - 12, cx + 13, 4):
+                put(im, x, cy, P["red"]); put(im, x + 1, cy + 3, P["red"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (250 * PX, 16 * PX)
+
 
 # --- EYE omens (transparent; each strip draws only its own frames) ---------
 
@@ -1097,6 +1677,8 @@ def build(sdk, preview):
         else:
             bg = base_page(name, rnd)
             column_rules(bg, len(tab["qlinkBoundsData"]))
+            if name == "ECHO":
+                draw_corridor(bg)
         big = scanlines(up(bg, PX))
         bg_name = "bg_%s.png" % name.lower()
         save(big.convert("RGB"), bg_name)
@@ -1165,11 +1747,35 @@ def eye_layers(save, pid):
     return layers
 
 
+SYNC_NAMES = ["FREE", "1/64", "1/32T", "1/32", "1/16T", "1/16", "1/8T", "1/16D", "1/8", "1/4T", "1/8D", "1/4",
+              "1/2T", "1/4D", "1/2", "1/2D", "1/1", "2/1"]
+# Layers per page, bottom to top: (file, frame function, parameter it follows).
 PAGE_VIEWS = {"DRIVE": [("view_drive.png", drive_frames, "View Drive"), ("view_route.png", route_frames, "Route")],
-              "GHOSTS": [("view_ghosts.png", ghost_frames, "View Ghosts")],
-              "ECHO": [("view_echo.png", echo_frames, "View Echo")],
-              "CRYPT": [("view_crypt.png", crypt_frames, "View Crypt")],
-              "HAUNT": [("view_haunt.png", haunt_frames, "View Haunt")]}
+              "GHOSTS": [("ghost_faces.png", ghost_face_frames, "Double"),
+                         ("ghost_shimmer.png", ghost_shimmer_frames, "View Ghosts")],
+              "ECHO": [("echo_glow.png", echo_glow_frames, "Echo Tone"),
+                       ("echo_figures.png", echo_figure_frames, "View Echo"),
+                       ("echo_veil.png", echo_veil_frames, "Echo"),
+                       ("echo_bulb.png", echo_bulb_frames, "Wobble"),
+                       ("echo_clock.png", echo_clock_frames, "Echo Time"),
+                       ("echo_sync.png", lambda: echo_sync_frames(SYNC_NAMES), "Echo Sync"),
+                       ("echo_hush.png", echo_hush_frames, "Duck")],
+              "CRYPT": [("crypt_room.png", crypt_room_frames, "Size"),
+                        ("crypt_drapes.png", crypt_drape_frames, "Damping"),
+                        ("crypt_waves.png", crypt_wave_frames, "Decay"),
+                        ("crypt_dark.png", crypt_dark_frames, "Dark Tail"),
+                        ("crypt_pit.png", crypt_pit_frames, "Abyss"),
+                        ("crypt_candles.png", crypt_candle_frames, "Crypt Width"),
+                        ("crypt_censer.png", crypt_censer_frames, "Crypt Mod"),
+                        ("crypt_freeze.png", crypt_freeze_frames, "Freeze"),
+                        ("crypt_veil.png", crypt_veil_frames, "Crypt"),
+                        ("crypt_graph.png", crypt_graph_frames, "View Crypt")],
+              "HAUNT": [("view_haunt.png", haunt_frames, "View Haunt"),
+                        ("haunt_spread.png", haunt_spread_frames, "Spread"),
+                        ("haunt_throw.png", haunt_throw_frames, "Throw"),
+                        ("haunt_rate.png", haunt_rate_frames, "Haunt Rate"),
+                        ("haunt_dest.png", haunt_dest_frames, "Throw To"),
+                        ("haunt_eye.png", haunt_eye_frames, "Eye")]}
 
 
 def page_layers(name, save, pid):
@@ -1195,8 +1801,13 @@ def write_previews(previews, params):
         im = big.convert("RGBA").copy()
         demo = {"eye_wings": 0.55, "eye_wisp": 0.7, "eye_tears": 0.6, "eye_eyes": 0.8,
                 "meter eye in l": 0.62, "meter eye in r": 0.58, "meter eye out l": 0.74, "meter eye out r": 0.7,
-                "view_drive": 7 / 35, "view_route": 0.0, "view_ghosts": 13 / 24, "view_echo": 12 / 31,
-                "view_crypt": 21 / 35, "view_haunt": 9 / 29}
+                "view_drive": 7 / 35, "view_route": 0.0, "view_ghosts": 13 / 24, 
+                "view_haunt": 9 / 29, "ghost_faces": 11 / 15, "ghost_shimmer": 10 / 15, "echo_figures": 9 / 23,
+                "echo_veil": 1.0, "echo_glow": 0.4, "echo_bulb": 0.4, "echo_clock": 5 / 11, "echo_sync": 10 / 17,
+                "echo_hush": 0.6, "crypt_room": 0.6, "crypt_drapes": 0.4, "crypt_waves": 4 / 7, "crypt_dark": 0.4,
+                "crypt_pit": 0.0, "crypt_candles": 1.0, "crypt_censer": 0.4, "crypt_freeze": 0.0, "crypt_veil": 1.0,
+                "crypt_graph": 12 / 31, "haunt_spread": 5 / 7, "haunt_throw": 0.0, "haunt_rate": 3 / 9,
+                "haunt_dest": 1.0, "haunt_eye": 1.0}
         for L, pv in layers:
             if pv is None:
                 continue
@@ -1207,7 +1818,7 @@ def write_previews(previews, params):
             key = L["componentData"]["name"]
             t = demo.get(key, [0.45, 0.8, 0.95, 0.6, 0.35][int(key[-1]) - 1] if key.startswith("eye_flame") else 0.5)
             im.alpha_composite(frames[int(round(t * (len(frames) - 1)))], origin)
-            if key.startswith("view_"):
+            if not key.startswith(("eye_", "meter")):
                 view_sheets.append((key, frames))
         d = ImageDraw.Draw(im)
         for c in comps:
