@@ -776,7 +776,80 @@ def face(im, cx, cy, s, o, seed=0, robe_to=None):
                 x += side * rnd.choice((0, 1)); y += 1
 
 
-GHOST_PAIRS = [(32, 40, 0.7, 1), (50, 36, 0.55, 5), (20, 22, 0.45, 9)]   # (x offset, cy, scale, first frame)
+def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0):
+    """The GHOSTS figure: the cowl and empty face with two small blue eyes. As o rises the head
+    tips back (face and eyes ride up and flatten) and a mouth tears open below the chin, ringed with teeth."""
+    rnd = random.Random(seed)
+    px = img.load()
+    W_, H_ = img.width, img.height
+
+    def P_(x, y, c):
+        x, y = int(round(x)), int(round(y))
+        if 0 <= x < W_ and 0 <= y < H_:
+            px[x, y] = rgba(c)
+    h = int(60 * scale)
+    lift = 5 * o * scale                     # the hood's peak tips back
+    for y in range(top, top + h):
+        t = (y - top) / h
+        half = int((3 + 14 * t ** 0.8) * scale) if t > 0.1 else int(1 + 30 * t * scale)
+        if y < top + lift:                   # a flatter crown as it tips back
+            half = int(half + (top + lift - y) * 0.9)
+        for x in range(cx - half, cx + half + 1):
+            edge = abs(x - cx) / max(1, half)
+            sh = max(0, min(9, shade_shift + int(2 * (1 - edge))))
+            P_(x, y, P["v"][sh])
+    # the face: a void that rides up and flattens as the head goes back
+    fy = top + 15 * scale - 4 * o * scale
+    fh = 7 * scale * (1 - 0.45 * o)
+    for y in range(int(fy - fh), int(fy + fh) + 1):
+        d = abs(y - fy) / max(0.5, fh)
+        half = max(1, int((5 - d * 7 / 3) * scale))
+        for x in range(cx - half, cx + half + 1):
+            P_(x, y, P["void"])
+    ey = fy - fh * 0.25
+    for ex in (cx - int(4 * scale * (1 - 0.2 * o)), cx + int(4 * scale * (1 - 0.2 * o))):
+        P_(ex, ey, P["tear"][1] if shade_shift > 2 else P["tear"][0])
+    if o < 0.06:
+        return
+    # the mouth, under the chin, down the throat
+    yt = fy + fh * 0.7
+    mh = 2 + o * 26 * scale
+    mw = (1.5 + 5.5 * o) * scale
+    cy = yt + mh / 2
+    if o < 0.18:                             # first a seam
+        for y in range(int(yt), int(yt + mh)):
+            P_(cx + (1 if (y // 2) % 2 else 0), y, P["v"][0])
+        return
+    ry = mh / 2
+    for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
+        for x in range(int(cx - mw) - 1, int(cx + mw) + 2):
+            e = ((x - cx) / mw) ** 2 + ((y - cy) / ry) ** 2
+            if e <= 1.0:
+                throat = ((x - cx) / mw) ** 2 + ((y - cy - ry * 0.35) / (ry * 0.5)) ** 2 < 0.5 * o
+                P_(x, y, P["v"][8] if e > 0.8 else (P["v"][3] if throat else P["void"]))
+    tl = 1 + o * 4.5 * scale                 # crooked fangs all the way round, pointing in
+    for a in range(0, 360, 24):
+        if rnd.random() < 0.25:
+            continue
+        r = math.radians(a + rnd.uniform(-6, 6))
+        L = tl * (0.5 + 0.8 * rnd.random())
+        for k in range(int(L)):
+            f = 1 - (k + 0.8) / max(mw, ry)
+            x = cx + math.cos(r) * mw * f
+            y = cy + math.sin(r) * ry * (1 - (k + 0.8) / ry)
+            P_(x, y, P["bone"][3] if k < L - 1 else P["bone"][2])
+    if o > 0.6:                              # drool
+        for _ in range(int(3 * o * scale)):
+            x = cx + rnd.uniform(-mw * 0.6, mw * 0.6)
+            for k in range(rnd.randrange(2, int(4 + 6 * o))):
+                P_(x, cy + ry + k, P["bone"][1] if k < 2 else P["v"][1])
+    if o > 0.85:                             # it opens past the hood
+        for side in (-1, 1):
+            for k in range(int(4 * scale)):
+                P_(cx + side * (mw + k), cy + rnd.choice((-1, 0, 1)), P["v"][0])
+
+
+GHOST_MAW_PAIRS = [(30, 14, 0.95, 1, 1), (48, 10, 0.8, 5, 1), (16, 2, 0.7, 9, 0)]   # (x offset, top, scale, first frame, shade)
 
 
 def ghost_face_frames():
@@ -786,17 +859,19 @@ def ghost_face_frames():
         o = f / (DOUBLE_FRAMES - 1)
         im = blank(w, h)
         ImageDraw.Draw(im).rectangle([0, 0, w - 1, h - 1], fill=rgba(P["void"]))
+        for x in range(4, w - 4, 2):
+            put(im, x, 82, P["v"][2])
         shown = 0
-        for (dx, cy, sc, first) in (GHOST_PAIRS[2], GHOST_PAIRS[1], GHOST_PAIRS[0]):
+        for (dx, top, sc, first, sh) in (GHOST_MAW_PAIRS[2], GHOST_MAW_PAIRS[1], GHOST_MAW_PAIRS[0]):
             lv = clamp01((f - first + 1) / 3)
             if lv <= 0:
                 continue
             shown += 1 if lv > 0.5 else 0
             for side in (-1, 1):
                 tmp = blank(w, h)
-                face(tmp, 60 + side * dx, cy, sc, clamp01(o * 1.12), seed=first * 3 + side, robe_to=82)
+                hooded_maw(tmp, 60 + side * dx, top, sc, sh, clamp01(o * 1.1), seed=first * 3 + side)
                 blit_dither(im, tmp, lv)
-        face(im, 60, 38, 1.0, o, seed=1, robe_to=82)
+        hooded_maw(im, 60, 8, 1.25, 4, o, seed=1)
         d = ImageDraw.Draw(im)
         d.rectangle([0, 83, w - 1, h - 1], fill=rgba(P["void"]))
         cap = "THEY ARE ALL SINGING" if f == DOUBLE_FRAMES - 1 else MOUTHS[min(4, shown)]
