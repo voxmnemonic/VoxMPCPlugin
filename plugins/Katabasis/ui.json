@@ -215,6 +215,60 @@
       ]
     },
     {
+      "name": "MAW",
+      "controls": [
+        {
+          "param": "Engine",
+          "widget": "switch"
+        },
+        {
+          "param": "Maw Time",
+          "widget": "knob"
+        },
+        {
+          "param": "Maw LFO",
+          "widget": "knob"
+        },
+        {
+          "param": "Crypt",
+          "widget": "fader"
+        },
+        {
+          "param": "Dense",
+          "widget": "knob"
+        },
+        {
+          "param": "Maw Sync",
+          "widget": "knob"
+        },
+        {
+          "param": "LFO Rate",
+          "widget": "knob"
+        },
+        {
+          "param": "Freeze",
+          "widget": "switch"
+        },
+        {
+          "param": "Regen",
+          "widget": "knob"
+        },
+        {
+          "param": "Maw Tone",
+          "widget": "knob"
+        },
+        {
+          "param": "Time Move",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "Node",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
       "name": "HAUNT",
       "controls": [
         {
@@ -249,6 +303,39 @@
         "empty",
         {
           "param": "Spread",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "PAN",
+      "controls": [
+        {
+          "param": "Auto Pan",
+          "widget": "knob"
+        },
+        {
+          "param": "Pan Phase",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Pan Sync",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Pan Rate",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Pan Depth",
           "widget": "knob"
         }
       ]

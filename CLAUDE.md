@@ -141,6 +141,8 @@ Release loop (per version):
   (check F(0) of piecewise/periodic ones), or it adds aliasing instead of removing it; a frozen (lossless) FDN must not
   be modulated or fed from another network, or its level creeps up; effects that start from an idle delay line click,
   so keep cheap ones running.
+- A feedback loop that must hold (Freeze, gain 1) needs whole-sample, unmodulated delay lengths: a cubic read at a
+  fractional delay is a gentle low-pass and dulls the loop ~6 dB a minute (Katabasis Maw, 2026-12-12).
 - Velvet Static (voxmnemonic/velvet-static) is GPL-3.0: reuse its colours and ideas, never its code or bitmaps, in this MIT repo.
 
 ## Status log
@@ -169,3 +171,15 @@ Release loop (per version):
   chamber made of layered strips bound straight to each knob (plus view params for combinations), more HAUNT feedback,
   10 new presets (metal, industrial, ambient; programs 8-17). No parameter changes. Skin ~190 MB decoded.
   0 errors, 0 warnings, host_sim PASS. Not yet on the device.
+- 2026-12-11: Katabasis 0.2.0 (branch claude/katabasis-autopan, on top of the engine branch): AUTO PAN, an LFO that pans the
+  whole output (dry + returns) after Mix. Params 66-70 appended (Auto Pan shape, Pan Sync, Pan Rate, Pan Depth, Pan Phase),
+  new PAN page; DSP in `src/kb_pan.h`. Offline: full L-R sweep, constant power on mono, Square ramps over ~4 ms, 60 s stable.
+  0 errors, 0 warnings, host_sim PASS (20 passed, 0 warnings). Not yet on the device. make_skin.py rewrites every PNG
+  with identical pixels but different bytes: restore the unchanged ones before committing (`git checkout` them).
+- 2026-12-12: Katabasis 0.3.0 (branch claude/project-thread-ur8mp3, on top of the autopan branch): MAW, a second engine
+  for the CRYPT return (`src/kb_maw.h`), chosen by Engine. Params 71-80 appended (Engine, Dense, Regen, Maw Time, Maw
+  Sync, Maw Tone, Node, Maw LFO, LFO Rate, Time Move); new MAW page after CRYPT; 3 programs appended. Inspired by Noise
+  Engineering's Desmodus Versio, whose firmware is closed source (only the Versio hardware/libDaisy is open) and whose
+  desktop plugin is paid, Win/Mac only: so it is an original algorithm, and NE's product names stay out of the plugin,
+  skin and catalog. Default (Engine = Crypt) is sample-identical to 0.2.0. Offline checks in
+  `tools/soundcheck/maw.py`. 0 errors, 0 warnings, host_sim PASS. Not yet on the device.
