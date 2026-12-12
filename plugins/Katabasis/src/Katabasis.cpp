@@ -2,11 +2,11 @@
 //
 // Signal flow (stereo in, stereo out):
 //
-//   input trim -> low cut -> DRIVE (Velvet / Rust / Wire, 2x oversampled,
+//   input trim -> low cut -> DRIVE (Velvet / Rust / Wire, 4x oversampled + ADAA,
 //   Series | Parallel | Split, Drive Mix) = "the voice"
 //        |-> GHOSTS: Doubler (two detuned late copies L/R) + Chorus (3 taps)
 //        |-> ECHO   (send/return, Straight | Ping-Pong | Scatter | Rise, dark tape loop, duck)
-//        |-> CRYPT  (8-line body FDN -> 8-line Dark Tail FDN, Abyss octave-down shadow, Freeze)
+//        |-> CRYPT  (diffuser -> 16-line body FDN -> 16-line Dark Tail FDN, Abyss octave-down shadow, Freeze)
 //                   or, with Engine = Maw, the MAW tail generator (kb_maw.h): Dense, Regen past
 //                   unity, Time/Sync, in-tank Tone, Node (Clean/Grit/Fall/Rise), LFO, Time Move.
 //                   Switching engines crossfades over ~40 ms.
@@ -17,7 +17,7 @@
 //   AUTO PAN swings everything (dry voice included) left/right with an LFO,
 //   free in Hz or locked to the tempo (kb_pan.h).
 //
-// The EYE page is driven by read-only parameters (48..59) that a worker thread
+// The EYE page is driven by read-only parameters (48..59; page views 60..64, omen 65) that a worker thread
 // updates ~15 times a second from levels the audio thread measures.
 //
 // Parameter order is PERMANENT once released: append only (see CLAUDE.md).

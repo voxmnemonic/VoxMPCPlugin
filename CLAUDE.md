@@ -35,7 +35,8 @@ build step, device fact or gotcha that a later thread would otherwise rediscover
   `plugins/Katabasis/tools/make_skin.py` (gen_ui output restyled + EYE visualizer) into `skins/`; rerun it after any
   parameter or `ui.json` change (README there has the 3-step loop). DSP lives in `src/kb_dsp.h` (filters, cubic delay
   line, 4x halfband oversampler, ADAA), `kb_drive.h`, `kb_space.h` (doubler, chorus, echo, haunt, eye) and `kb_crypt.h`
-  (reverb). `tools/soundcheck/run.sh [git-ref]` builds the source and a reference revision into native harnesses and
+  (reverb), `kb_maw.h` (Maw engine), `kb_pan.h` (auto pan). Support guide (every DSP block, its origin, code map,
+  troubleshooting): `plugins/Katabasis/docs/SUPPORT.md`. `tools/soundcheck/run.sh [git-ref]` builds the source and a reference revision into native harnesses and
   measures aliasing, reverb T60/echo density, 60 s stability, clicks and levels, and renders demo WAVs to /tmp/kbtest.
 - `.gitignore` keeps `plugins/*/build/`, `dist/` and the Open MPC clone out of git.
 
@@ -133,8 +134,8 @@ Release loop (per version):
 - Live III: A55 cores 0-3 slow, A76 cores 4-7 fast; pin heavy worker threads with `reference/open-mpc/fast_cores.h`.
 - An edit screen with no tabs means `TUI.json` failed to parse: run `python3 ~/mpc-sdk/tools/validate.py plugins/<Name>`.
 
-- Live visualizers: the only proven route is plugin-written read-only parameters (`automatable = false`) reported by a
-  worker thread with `notifyHostParameterChanged` (~15 Hz, only on change), driving `Meter` v3 widgets and `Image`
+- Live visualizers: the route is plugin-written read-only parameters, left **automatable** (see the 2026-12-12 EYE note
+  above; Katabasis PR 5), reported by a worker thread with `notifyHostParameterChanged` (~15 Hz, only on change), driving `Meter` v3 widgets and `Image`
   FilmStrips. Keep moving areas small: redraws cost the MPC's screen thread. Pattern in `plugins/Katabasis/src/Katabasis.cpp`.
 - Effects get host_sim's audio input, but host_sim runs faster than real time, so a ~15 Hz worker reports little there;
   test such threads with a small harness that sleeps between blocks.
@@ -186,3 +187,6 @@ Release loop (per version):
   desktop plugin is paid, Win/Mac only: so it is an original algorithm, and NE's product names stay out of the plugin,
   skin and catalog. Default (Engine = Crypt) is sample-identical to 0.2.0. Offline checks in
   `tools/soundcheck/maw.py`. 0 errors, 0 warnings, host_sim PASS. Not yet on the device.
+- 2026-12-12: `plugins/Katabasis/docs/SUPPORT.md` added (support guide for 0.3.0 = PRs 1-5 combined). The combined
+  merge conflicts only in CLAUDE.md, README.md, the preset list in Katabasis.cpp and docs/preview/all-pages.png; keep both
+  sides (UI-round-3 presets are programs 8-17, Maw presets 18-20). Combined build: 0 errors, 0 warnings, host_sim PASS.

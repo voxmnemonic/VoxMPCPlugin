@@ -12,7 +12,8 @@ scanlines, fire and blue tear light.
 **Status: 0.3.0 (adds the MAW reverb engine; 0.2.0 added AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 and 0.3.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
 The sound was checked offline with a synthetic voice and test signals (aliasing, reverb decay and echo density, 60 s
 stability runs, clicks when switching things); see "Sound engine" below for the numbers.
-See "Check on the device" below for what is still to check.
+See "Check on the device" below for what is still to check. For maintainers, [docs/SUPPORT.md](docs/SUPPORT.md)
+explains every DSP block, where it came from, the code map and troubleshooting.
 
 ## Signal flow
 
@@ -223,8 +224,8 @@ for the 40 ms of a switch).
   at both ends of each knob.
 - Leave EYE open with a voice for a few minutes: an omen should appear every minute or two.
 - Page changes stay quick (skin memory, see above).
-- The worker's value reports must not mark the project as changed or record automation (the readouts are flagged
-  non-automatable).
+- The worker's value reports must not mark the project as changed or record automation (the readouts are automatable
+  since PR 5 so the MPC redraws them; check they don't dirty the project).
 - Throw from a Q-Link: the echo/crypt tail keeps ringing after release.
 - MAW: switch Engine while singing (no click); Regen 100 with each Node stays loud but bounded; Freeze holds;
   turn Maw Time in Blend, Glide and Jump; the MAW page's 4-way Node switch captions are readable.
