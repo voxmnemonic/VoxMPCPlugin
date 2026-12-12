@@ -7,6 +7,9 @@
 //        |-> GHOSTS: Doubler (two detuned late copies L/R) + Chorus (3 taps)
 //        |-> ECHO   (send/return, Straight | Ping-Pong | Scatter | Rise, dark tape loop, duck)
 //        |-> CRYPT  (8-line body FDN -> 8-line Dark Tail FDN, Abyss octave-down shadow, Freeze)
+//                   or, with Engine = Maw, the MAW tail generator (kb_maw.h): Dense, Regen past
+//                   unity, Time/Sync, in-tank Tone, Node (Clean/Grit/Fall/Rise), LFO, Time Move.
+//                   Switching engines crossfades over ~40 ms.
 //   HAUNT moves the four wet returns around the field; the dry voice stays centred.
 //   THROW opens the echo and/or crypt send fully while it is on; the tail it
 //   threw keeps ringing at that level after release.
@@ -26,6 +29,7 @@
 #include "kb_space.h"
 #include "kb_views.h"
 #include "kb_pan.h"
+#include "kb_maw.h"
 
 #include <atomic>
 #include <chrono>
@@ -51,6 +55,8 @@ enum P
     kViewDrive, kViewGhosts, kViewEcho, kViewCrypt, kViewHaunt, kEyeOmen,
     // 0.2.0: AUTO PAN (appended after the read-only block; order is permanent).
     kPanMode, kPanSync, kPanRate, kPanDepth, kPanPhase,
+    // 0.3.0: MAW, the second CRYPT engine (appended; order is permanent).
+    kEngine, kMawDense, kMawRegen, kMawTime, kMawSync, kMawTone, kMawNode, kMawLfo, kMawLfoRate, kMawMove,
     kNumParams
 };
 constexpr int kFirstReadout = kEyeInL;
@@ -151,6 +157,21 @@ public:
         addParam(floatParam("pan_depth", "Pan Depth", 0.0f, 100.0f, 100.0f, "%", 0));
         addParam(floatParam("pan_phase", "Pan Phase", 0.0f, 360.0f, 0.0f, "deg", 0));
 
+        addParam(choiceParam("crypt_engine", "Engine", {"Crypt", "Maw"}, 0));
+        addParam(floatParam("maw_dense", "Dense", 0.0f, 100.0f, 60.0f, "%", 0));
+        addParam(floatParam("maw_regen", "Regen", 0.0f, 100.0f, 40.0f, "%", 0));
+        addParam(logParam("maw_time", "Maw Time", 5.0f, 2000.0f, 220.0f, "ms", 0));
+        {
+            std::vector<std::string> sync = {"Free"};
+            for (const std::string& d : dsp::divisionNames()) sync.push_back(d);
+            addParam(choiceParam("maw_sync", "Maw Sync", sync, 0));
+        }
+        addParam(floatParam("maw_tone", "Maw Tone", -100.0f, 100.0f, 0.0f, "%", 0));
+        addParam(choiceParam("maw_node", "Node", {"Clean", "Grit", "Fall", "Rise"}, 0));
+        addParam(floatParam("maw_lfo", "Maw LFO", -100.0f, 100.0f, 20.0f, "%", 0));
+        addParam(logParam("maw_lfo_rate", "LFO Rate", 0.02f, 10.0f, 0.3f, "Hz", 2));
+        addParam(choiceParam("maw_move", "Time Move", {"Blend", "Glide", "Jump"}, 0));
+
         addPrograms();
         for (int i = 0; i < kNumReadouts; ++i) { meter_[i].store(0.0f); told_[i] = -1; }
         for (int i = 0; i < kNumViews; ++i) toldView_[i] = -1;
@@ -174,6 +195,7 @@ public:
         chorus_.prepare(sampleRate);
         echo_.prepare(sampleRate);
         crypt_.prepare(sampleRate);
+        maw_.prepare(sampleRate);
         haunt_.prepare(sampleRate);
         pan_.prepare(sampleRate);
         eye_.prepare(sampleRate);
@@ -184,12 +206,13 @@ public:
 
     void reset() override
     {
-        drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); haunt_.reset(); pan_.reset(); eye_.reset();
+        drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); maw_.reset(); haunt_.reset(); pan_.reset(); eye_.reset();
         for (auto& b : lowCut_) b.reset();
         env_ = 0.0f; onsetArmed_ = true;
         echoHold_ = cryptHold_ = 0.0f;
         sm_ = Targets(); readTargets(sm_); sm_.snapped = true;
         echoOn_ = cryptOn_ = false;
+        engSm_ = getInt(kEngine) == 1 ? 1.0f : 0.0f; runCrypt_ = runMaw_ = false;
     }
 
     void process(mpc::ProcessContext& ctx) override
@@ -229,6 +252,17 @@ public:
         cs.damp = get(kDamping) * 0.01f; cs.dark = get(kDarkTail) * 0.01f; cs.abyss = get(kAbyss) * 0.01f;
         cs.mod = get(kCryptMod) * 0.01f; cs.width = get(kCryptWidth) * 0.01f; cs.freeze = getBool(kFreeze);
         crypt_.setup(cs);
+        kb::MawSettings ms;
+        {
+            const int msync = getInt(kMawSync);
+            ms.timeMs = msync == 0 ? get(kMawTime)
+                                   : 1000.0f * mpc::dsp::beatsToSamples(mpc::dsp::divisionBeats(msync - 1), ctx.transport.bpm, sr_) / sr_;
+            ms.dense = get(kMawDense) * 0.01f; ms.regen = get(kMawRegen) * 0.01f; ms.tone = get(kMawTone) * 0.01f;
+            ms.node = getInt(kMawNode); ms.lfo = get(kMawLfo) * 0.01f; ms.lfoRate = get(kMawLfoRate); ms.move = getInt(kMawMove);
+            ms.predelayMs = cs.predelayMs; ms.width = cs.width; ms.freeze = cs.freeze;
+        }
+        maw_.setup(ms);
+        const float engT = getInt(kEngine) == 1 ? 1.0f : 0.0f;
         haunt_.setup(getInt(kHauntMode), get(kHauntRate), get(kHauntDepth) * 0.01f, get(kHauntSpread) * 0.01f);
 
         {   // AUTO PAN
@@ -252,7 +286,8 @@ public:
         const int dest = getInt(kThrowDest);
         const bool throwE = throwing && dest != 1, throwC = throwing && dest != 0;
         const float echoRel = std::exp(std::log(0.001f) / (4.0f * sr_));
-        const float cryptRel = std::exp(std::log(0.001f) / (std::max(1.0f, 1.5f * cs.decay) * sr_));
+        const float ringSec = engT > 0.5f ? maw_.ringSeconds() : 1.5f * cs.decay;
+        const float cryptRel = std::exp(std::log(0.001f) / (std::max(1.0f, ringSec) * sr_));
         const float duck = get(kDuck) * 0.01f;
         const bool eyeOn = getBool(kEye);
         const float k = 0.0015f;   // ~15 ms smoothing at 44.1 kHz
@@ -261,8 +296,15 @@ public:
         const bool echoNeeded = t.echoMix > 1e-4f || throwE || echoHold_ > 1e-4f || sm_.echoMix > 1e-4f;
         const bool cryptNeeded = t.cryptMix > 1e-4f || throwC || cryptHold_ > 1e-4f || sm_.cryptMix > 1e-4f || cs.freeze;
         if (echoNeeded && !echoOn_) echo_.reset();
-        if (cryptNeeded && !cryptOn_) crypt_.reset();
+        if (cryptNeeded && !cryptOn_) { crypt_.reset(); maw_.reset(); engSm_ = engT; runCrypt_ = runMaw_ = false; }
         echoOn_ = echoNeeded; cryptOn_ = cryptNeeded;
+        // Engines: each runs only while it is heard; one that comes back starts clean.
+        const bool wantCrypt = cryptOn_ && (engT < 0.5f || engSm_ < 0.999f);
+        const bool wantMaw = cryptOn_ && (engT > 0.5f || engSm_ > 0.001f);
+        if (wantCrypt && !runCrypt_) crypt_.reset();
+        if (wantMaw && !runMaw_) maw_.reset();
+        runCrypt_ = wantCrypt; runMaw_ = wantMaw;
+        const float engK = 1.0f / (0.04f * sr_);
 
         for (int i = 0; i < n; ++i)
         {
@@ -322,8 +364,22 @@ public:
                 const float ret = std::max(sm_.cryptMix, cryptHold_);
                 const float send = throwC ? 1.0f : (ret > 1e-4f ? sm_.cryptMix / ret : 0.0f);
                 sendC_ += 0.003f * (send - sendC_);
-                float rl, rr;
-                crypt_.process((vl + el * 0.3f) * sendC_, (vr + er * 0.3f) * sendC_, rl, rr);
+                if (engSm_ < engT) engSm_ = std::min(engT, engSm_ + engK);
+                else if (engSm_ > engT) engSm_ = std::max(engT, engSm_ - engK);
+                const float cinL = (vl + el * 0.3f) * sendC_, cinR = (vr + er * 0.3f) * sendC_;
+                float rl = 0.0f, rr = 0.0f;
+                if (runCrypt_ && engSm_ < 1.0f)
+                {
+                    float a, b; crypt_.process(cinL, cinR, a, b);
+                    const float g = std::sqrt(1.0f - engSm_);   // equal power: the engines are uncorrelated
+                    rl += a * g; rr += b * g;
+                }
+                if (runMaw_ && engSm_ > 0.0f)
+                {
+                    float a, b; maw_.process(cinL, cinR, a, b);
+                    const float g = std::sqrt(engSm_);
+                    rl += a * g; rr += b * g;
+                }
                 rl *= ret; rr *= ret;
                 haunt_.move(3, rl, rr);
                 outL += rl; outR += rr;
@@ -348,7 +404,7 @@ public:
             for (int c = 0; c < 4; ++c) meter_[c].store(eye_.level(c), std::memory_order_relaxed);
             meter_[kEyePos - kFirstReadout].store(0.5f + 0.5f * mpc::clamp(0.6f * eye_.position() + 0.6f * haunt_.position(), -1.0f, 1.0f), std::memory_order_relaxed);
             meter_[kEyeWidth - kFirstReadout].store(mpc::clamp(eye_.width() * 2.5f, 0.0f, 1.0f), std::memory_order_relaxed);
-            meter_[kEyeTail - kFirstReadout].store(cryptOn_ ? crypt_.tailLevel() : 0.0f, std::memory_order_relaxed);
+            meter_[kEyeTail - kFirstReadout].store(cryptOn_ ? (engSm_ > 0.5f ? maw_.tailLevel() : crypt_.tailLevel()) : 0.0f, std::memory_order_relaxed);
             for (int b = 0; b < 5; ++b) meter_[kEyeBand1 - kFirstReadout + b].store(eye_.level(4 + b), std::memory_order_relaxed);
         }
     }
@@ -457,6 +513,13 @@ private:
         make("Abyss Hymn", {{kVelDrive, 10}, {kDouble, 40}, {kCryptMix, 55}, {kSize, 100}, {kDecay, 14.0f},
                             {kDarkTail, 100}, {kAbyss, 70}, {kDamping, 60}, {kHauntMode, 1}, {kHauntRate, 0.04f}});
         make("Clean Voice", {{kVelDrive, 0}, {kDriveMix, 0}, {kCryptMix, 0}});
+        // 0.3.0: the Maw engine.
+        make("Hungry Dark", {{kVelDrive, 20}, {kDouble, 20}, {kCryptMix, 45}, {kEngine, 1}, {kMawDense, 85}, {kMawRegen, 62},
+                             {kMawTime, 320}, {kMawTone, -45}, {kMawLfo, -35}, {kMawLfoRate, 0.2f}, {kHauntMode, 1}, {kHauntRate, 0.05f}});
+        make("Gutter Bloom", {{kRoute, 1}, {kRustDrive, 45}, {kDriveMix, 70}, {kCryptMix, 35}, {kEngine, 1}, {kMawDense, 65},
+                              {kMawRegen, 82}, {kMawTime, 140}, {kMawTone, 25}, {kMawNode, 1}, {kMawLfo, 25}, {kMawLfoRate, 0.6f}});
+        make("Falling Choir", {{kDouble, 45}, {kChrMix, 25}, {kCryptMix, 50}, {kEngine, 1}, {kMawDense, 95}, {kMawRegen, 57},
+                               {kMawTime, 450}, {kMawTone, -55}, {kMawNode, 2}, {kMawLfo, 40}, {kMawLfoRate, 0.15f}, {kPredelay, 60}});
     }
 
     static mpc::PluginInfo makeInfo()
@@ -465,7 +528,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 200;         // 0.2.0
+        info.version      = 300;         // 0.3.0
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -480,12 +543,14 @@ private:
     kb::Chorus chorus_;
     kb::Echo echo_;
     kb::Crypt crypt_;
+    kb::Maw maw_;
     kb::Haunt haunt_;
     kb::AutoPan pan_;
     kb::Eye eye_;
     Targets sm_;
     float env_ = 0.0f, envAtk_ = 0.1f, envRel_ = 0.001f;
-    bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false;
+    bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false, runCrypt_ = false, runMaw_ = false;
+    float engSm_ = 0.0f;
     float echoHold_ = 0.0f, cryptHold_ = 0.0f, sendE_ = 0.0f, sendC_ = 0.0f;
 
     std::atomic<float> meter_[kNumReadouts];
