@@ -133,7 +133,10 @@ public:
         for (int i = 0; i < kNumReadouts; ++i)
         {
             Param p = floatParam(ro[i][0], ro[i][1], 0.0f, 1.0f, i == kEyePos - kFirstReadout ? 0.5f : 0.0f, "", 2);
-            p.automatable = false;
+            // Left automatable (the default): the EYE did not move on the Live III with these
+            // flagged non-automatable (2026-12-12). The proven live readouts (Open MPC's
+            // uiprobe meter) are automatable params, and MPC may drop audioMasterAutomate
+            // for a parameter it was told can't be automated.
             addParam(p);
         }
 
@@ -143,7 +146,7 @@ public:
         for (int i = 0; i < kNumViews; ++i)
         {
             Param p = floatParam(vw[i][0], vw[i][1], 0.0f, 1.0f, 0.0f, "", 2);
-            p.automatable = false;
+            // Automatable for the same reason as the EYE readouts: the worker moves them.
             addParam(p);
         }
 

@@ -118,8 +118,11 @@ Release loop (per version):
 - Don't use `mpc::contentPath()`/`pluginFolder()` in the zig build (static std::string segfault at dlclose); use
   `mpc::detail::computePluginFolder()`. Avoid static destructors generally.
 - `Meter` v3 works for Open MPC, but in Katabasis 0.1.0 on Vox's Live III (2026-12-11) our four Meters showed only their
-  peak-hold marks, no ladder; we switched to Image FilmStrip ladders. Image FilmStrips bound to a read-only parameter
-  do animate on the Live III (Katabasis flames, 2026-12-11). `Plotter` draws nothing.
+  peak-hold marks, no ladder; we switched to Image FilmStrip ladders. `Plotter` draws nothing.
+- 2026-12-12, Vox's Live III: the Katabasis EYE (FilmStrips on worker-reported params flagged `automatable = false`) did
+  not move with audio, although the plugin side updates them (checked with a real-time harness). Open MPC's proven live
+  meters use automatable params, so we suspect MPC ignores `audioMasterAutomate` for non-automatable ones: keep any
+  param the plugin moves by itself automatable. Unconfirmed until the eye-fix build is seen moving on the device.
 - No skin image taller than 16384 px (Open MPC: misdraws); 11430 px knob strips are proven. Keep the frame count x height under that.
 - The focus frame of a selected control is drawn over its Q-Link rectangle and covers what sits under it: leave the rows
   around controls (and the footer) clear. Katabasis's EYE row moved up from y 512 to 470 for this (2026-12-11).
