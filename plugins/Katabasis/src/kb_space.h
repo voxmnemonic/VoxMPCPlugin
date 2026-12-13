@@ -139,15 +139,24 @@ public:
     {
         for (int c = 0; c < 2; ++c) { line_[c].reset(); ap_[c].reset(); lp_[c].reset(); hp_[c].reset(); }
         curTime_ = -1.0f; lfo_ = 0.0f; wobNoise_ = 0.0f; wobTarget_ = 0.0f; since_ = 0; pan_ = 0.0f; panTarget_ = 0.0f; rise_ = 0;
-        mode_ = set_.mode; duck_ = 1.0f;
+        mode_ = set_.mode; duck_ = 1.0f; quiet_ = 0; fbSm_ = fb_; inSm_ = inT_;
     }
+    // Going idle without a reset on the audio thread (see Crypt): drain = no input,
+    // no feedback; once quiet, flush() wipes the 4 s lines a block at a time.
+    void setDrain(bool d) { if (d != drain_) { drain_ = d; setup(set_); } }
+    int quietSamples() const { return quiet_; }
+    void clearSmall() { for (int c = 0; c < 2; ++c) { lp_[c].reset(); hp_[c].reset(); } quiet_ = 0; }
+    void flush(int n) { for (int c = 0; c < 2; ++c) { line_[c].zeroAdvance(n); ap_[c].zeroAdvance(n); } }
+    int flushLength() const { return line_[0].size(); }
+
     void setup(const EchoSettings& s)
     {
         set_ = s;
         target_ = clamp(s.timeSamples, 8.0f, (float)maxDelay_ - 8.0f);
         if (curTime_ < 0.0f) curTime_ = target_;
         for (int c = 0; c < 2; ++c) { lp_[c].set(1200.0f * std::pow(10.0f, s.tone), sr_); hp_[c].set(110.0f, sr_); }
-        fb_ = clamp(s.feedback, 0.0f, 0.95f);
+        fb_ = drain_ ? 0.0f : clamp(s.feedback, 0.0f, 0.95f);
+        inT_ = drain_ ? 0.0f : 1.0f;
         wobDepth_ = clamp(s.wobble, 0.0f, 1.0f) * 0.0028f * sr_;
         flutDepth_ = clamp(s.wobble, 0.0f, 1.0f) * 0.00012f * sr_;
     }
@@ -157,6 +166,9 @@ public:
     void process(float inL, float inR, float& outL, float& outR)
     {
         curTime_ += 0.00025f * (target_ - curTime_);   // glide like tape when the time moves
+        fbSm_ += 0.002f * (fb_ - fbSm_);
+        inSm_ += 0.002f * (inT_ - inSm_);
+        inL *= inSm_; inR *= inSm_;
         lfo_ = wrap01(lfo_ + 0.6f / sr_);
         if ((++wobCount_ & 1023) == 0) wobTarget_ = rng_.nextBipolar();
         wobNoise_ += 0.0005f * (wobTarget_ - wobNoise_);
@@ -172,17 +184,17 @@ public:
         switch (mode_)
         {
             case 0:   // Straight: stereo in, stereo out
-                line_[0].write(inL + shape(0, rl) * fb_); line_[1].write(inR + shape(1, rr) * fb_);
+                line_[0].write(inL + shape(0, rl) * fbSm_); line_[1].write(inR + shape(1, rr) * fbSm_);
                 outL = rl; outR = rr; break;
             case 1:   // Ping-Pong: voice enters left, repeats cross sides
             {
                 const float fl = shape(0, rl), fr = shape(1, rr);
-                line_[0].write(mono + fr * fb_); line_[1].write(fl * fb_);
+                line_[0].write(mono + fr * fbSm_); line_[1].write(fl * fbSm_);
                 outL = rl; outR = rr; break;
             }
             default:  // Scatter / Rise: one line, each repeat placed somewhere new
             {
-                line_[0].write(mono + shape(0, rl) * fb_); line_[1].write(0.0f);
+                line_[0].write(mono + shape(0, rl) * fbSm_); line_[1].write(0.0f);
                 if (++since_ >= (int)d)
                 {
                     since_ = 0;
@@ -195,6 +207,7 @@ public:
             }
         }
         outL *= duck_; outR *= duck_;
+        quiet_ = (std::fabs(outL) + std::fabs(outR) < 2e-5f) ? quiet_ + 1 : 0;   // -100 dB
     }
 private:
     float shape(int c, float x)
@@ -215,7 +228,9 @@ private:
     EchoSettings set_;
     float sr_ = 44100.0f, target_ = 16000.0f, curTime_ = -1.0f, fb_ = 0.3f, wobDepth_ = 0.0f, flutDepth_ = 0.0f;
     float lfo_ = 0.0f, wobNoise_ = 0.0f, wobTarget_ = 0.0f, pan_ = 0.0f, panTarget_ = 0.0f;
-    float duck_ = 1.0f, duckStep_ = 0.004f;
+    float duck_ = 1.0f, duckStep_ = 0.004f, fbSm_ = 0.0f, inT_ = 1.0f, inSm_ = 1.0f;
+    bool drain_ = false;
+    int quiet_ = 0;
     int maxDelay_ = 1, since_ = 0, rise_ = 0, mode_ = 1;
     unsigned wobCount_ = 0;
 };
@@ -229,7 +244,7 @@ class Haunt
 public:
     enum { kOff, kOrbit, kSwarm, kBreathe, kFlicker };
     void prepare(double sr) { sr_ = (float)sr; rng_.reseed(0x4A11u); reset(); }
-    void reset() { phase_ = 0.0f; count_ = 0; env_ = 0.0f; for (int k = 0; k < 4; ++k) { pan_[k] = target_[k] = 0.0f; } width_ = 1.0f; }
+    void reset() { phase_ = 0.0f; count_ = 0; env_ = 0.0f; for (int k = 0; k < 4; ++k) { pan_[k] = target_[k] = unit_[k] = 0.0f; } width_ = 1.0f; depthSm_ = depth_; }
     void setup(int mode, float rateHz, float depth, float spread)
     {
         mode_ = mode; rate_ = rateHz; depth_ = clamp(depth, 0.0f, 1.0f); spread_ = clamp(spread, 0.0f, 1.0f);
@@ -241,12 +256,15 @@ public:
     void tick(float voiceEnv)
     {
         env_ = voiceEnv;
+        // Depth (and the Summoned switch, which arrives as depth) glides per sample: no
+        // block-sized steps in the pan positions.
+        depthSm_ += 0.0015f * (depth_ - depthSm_);
         switch (mode_)
         {
             case kOrbit:
                 phase_ = wrap01(phase_ + rate_ / sr_);
-                for (int k = 0; k < 4; ++k) target_[k] = depth_ * fastSin01(wrap01(phase_ + k * 0.25f * spread_));
-                for (int k = 0; k < 4; ++k) pan_[k] = target_[k];
+                for (int k = 0; k < 4; ++k) target_[k] = depthSm_ * fastSin01(wrap01(phase_ + k * 0.25f * spread_));
+                for (int k = 0; k < 4; ++k) pan_[k] += 0.004f * (target_[k] - pan_[k]);   // eases in from wherever it was
                 width_ = 1.0f;
                 break;
             case kSwarm:
@@ -260,16 +278,16 @@ public:
                         const float own = rng_.nextBipolar();
                         float t = shared * (1.0f - spread_) + own * spread_;
                         if (mode_ == kFlicker) t = t >= 0.0f ? 1.0f : -1.0f;
-                        target_[k] = t * depth_;
+                        unit_[k] = t;
                     }
                 }
-                for (int k = 0; k < 4; ++k) pan_[k] += slew_ * (target_[k] - pan_[k]);
+                for (int k = 0; k < 4; ++k) pan_[k] += slew_ * (unit_[k] * depthSm_ - pan_[k]);
                 width_ = 1.0f;
                 break;
             case kBreathe:
             {
                 const float e = clamp(env_ * 4.0f, 0.0f, 1.0f);
-                const float w = (1.0f - depth_) + depth_ * (0.2f + 1.6f * e) * (0.5f + spread_);
+                const float w = (1.0f - depthSm_) + depthSm_ * (0.2f + 1.6f * e) * (0.5f + spread_);
                 width_ += 0.0015f * (w - width_);
                 for (int k = 0; k < 4; ++k) pan_[k] *= 0.999f;
                 break;
@@ -297,7 +315,7 @@ public:
 private:
     mpc::dsp::Xorshift32 rng_;
     float sr_ = 44100.0f, rate_ = 0.2f, depth_ = 0.5f, spread_ = 0.7f, phase_ = 0.0f, slew_ = 0.01f, env_ = 0.0f, width_ = 1.0f;
-    float pan_[4] = {}, target_[4] = {};
+    float pan_[4] = {}, target_[4] = {}, unit_[4] = {}, depthSm_ = 0.5f;
     int mode_ = kOff, count_ = 0, eventLen_ = 1000;
 };
 

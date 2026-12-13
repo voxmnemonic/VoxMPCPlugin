@@ -20,6 +20,7 @@
 #define KB_PAN_H
 
 #include <cmath>
+#include "kb_dsp.h"
 #include <cstdint>
 
 namespace kb {
@@ -82,7 +83,7 @@ public:
 
         if (std::fabs(pos_) < 1e-5f) return;
         const float a = std::fabs(pos_) * 1.5707963f;
-        const float s = std::sin(a), c = std::cos(a);
+        const float s = sinPoly(a), c = sinPoly(1.5707963f - a);
         const float g = 1.0f / std::sqrt(1.0f + s);
         if (pos_ < 0.0f) { const float nl = (l + r * s) * g; r = r * c * g; l = nl; }
         else             { const float nr = (r + l * s) * g; l = l * c * g; r = nr; }
@@ -95,12 +96,12 @@ private:
     {
         switch (shape_)
         {
-        case kSine:     return -std::cos(6.2831853f * ph);
+        case kSine:     return -cos2pi(ph);
         case kTriangle: return 1.0f - 4.0f * std::fabs(ph - 0.5f);
         case kSquare:   return ph < 0.5f ? -1.0f : 1.0f;
         case kRandom:
         {   // cosine glide from the last random place to the next over one cycle
-            const float t = 0.5f - 0.5f * std::cos(3.1415927f * (float)phase_);
+            const float t = 0.5f - 0.5f * cos2pi(0.5f * (float)phase_);
             return rndFrom_ + (rndTo_ - rndFrom_) * t;
         }
         default: return 0.0f;

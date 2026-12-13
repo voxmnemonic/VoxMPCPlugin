@@ -243,8 +243,10 @@ public:
         echoHold_ = cryptHold_ = 0.0f;
         sm_ = Targets(); readTargets(sm_); sm_.snapped = true;
         echoOn_ = cryptOn_ = false;
-        engSm_ = getInt(kEngine) == 1 ? 1.0f : 0.0f; runCrypt_ = runMaw_ = runHall_ = false;
+        engSm_ = getInt(kEngine) == 1 ? 1.0f : 0.0f;
         hallSm_ = 0.0f;
+        lifeEcho_.slept(); lifeCrypt_.slept(); lifeMaw_.slept(); lifeHall_.slept();
+        crypt_.setDrain(false); hall_.setDrain(false); maw_.setDrain(false); echo_.setDrain(false);
         augEnv_[0] = augEnv_[1] = augEnv_[2] = 0.0f;
         hauntOnSm_ = getBool(kHauntOn) ? 1.0f : 0.0f;
     }
@@ -347,22 +349,26 @@ public:
             (t.cryptMix > 1e-4f || throwC || cryptHold_ > 1e-4f || sm_.cryptMix > 1e-4f || cs.freeze);
         if (!echoNeeded) echoHold_ = 0.0f;
         if (!cryptNeeded) cryptHold_ = 0.0f;
-        if (echoNeeded && !echoOn_) echo_.reset();
-        if (cryptNeeded && !cryptOn_) { crypt_.reset(); hall_.reset(); maw_.reset(); engSm_ = engT; runCrypt_ = runMaw_ = runHall_ = false; hallSm_ = 0.0f; }
+        if (cryptNeeded && !cryptOn_) engSm_ = engT;   // the return was silent: start on the chosen engine
         echoOn_ = echoNeeded; cryptOn_ = cryptNeeded;
-        // Engines: each runs only while it is heard; one that comes back starts clean.
+        // 0.5.1: nothing is reset (cleared) here any more. Clearing the Echo, Crypt, Maw
+        // and Hall lines when they came back cost ~10 MB of memory writes in one audio
+        // block, which the MPC heard as a pop. Each now drains, flushes a block at a time
+        // and sleeps when unused (Life in kb_dsp.h), and comes back with clean lines.
         const bool wantCrypt = cryptOn_ && (engT < 0.5f || engSm_ < 0.999f);
         const bool wantMaw = cryptOn_ && (engT > 0.5f || engSm_ > 0.001f);
-        if (wantCrypt && !runCrypt_) crypt_.reset();
-        if (wantMaw && !runMaw_) maw_.reset();
-        runCrypt_ = wantCrypt; runMaw_ = wantMaw;
         // The Maw's answers fall into a dark crypt behind it: a second Crypt fed by the
         // Maw's output, sent by Dark Tail (Size, Decay, Damping, Abyss shape it as usual).
         const float hallT = cs.dark * 0.6f;
         const bool wantHall = wantMaw && (hallT > 1e-4f || hallSm_ > 1e-4f);
-        if (wantHall && !runHall_) { hall_.reset(); hallSm_ = 0.0f; }
-        runHall_ = wantHall;
-        if (runHall_) hall_.setup(cs);
+        hall_.setup(cs);
+        lifeEcho_.plan(echo_, echoOn_, n, sr_, 4);
+        lifeCrypt_.plan(crypt_, wantCrypt, n, sr_);
+        lifeMaw_.plan(maw_, wantMaw, n, sr_, 2);
+        lifeHall_.plan(hall_, wantHall, n, sr_);
+        const bool runEcho = lifeEcho_.processing(), runCrypt = lifeCrypt_.processing();
+        const bool runMaw = lifeMaw_.processing(), runHall = lifeHall_.processing();
+        const bool dryNeeded = !(t.mix >= 0.99999f && sm_.mix >= 0.99999f);
         const float engK = 1.0f / (0.04f * sr_);
 
         for (int i = 0; i < n; ++i)
@@ -406,7 +412,7 @@ public:
             }
 
             float el = 0.0f, er = 0.0f;
-            if (echoOn_)
+            if (runEcho)
             {
                 // Throw opens the return over ~10 ms (no step), then holds it while the thrown tail rings.
                 echoHold_ = throwE ? echoHold_ + 0.0025f * (0.85f - echoHold_) : echoHold_ * echoRel;
@@ -420,7 +426,7 @@ public:
                 outL += el; outR += er;
                 follow(augEnv_[1], 0.5f * (std::fabs(el) + std::fabs(er)));
             }
-            if (cryptOn_)
+            if (cryptOn_ || runCrypt || runMaw || runHall)
             {
                 cryptHold_ = throwC ? cryptHold_ + 0.0025f * (0.8f - cryptHold_) : cryptHold_ * cryptRel;
                 const float ret = std::max(sm_.cryptMix, cryptHold_) * sm_.cryptOn;
@@ -430,23 +436,30 @@ public:
                 else if (engSm_ > engT) engSm_ = std::max(engT, engSm_ - engK);
                 const float cinL = (vl + el * 0.3f) * sendC_, cinR = (vr + er * 0.3f) * sendC_;
                 float rl = 0.0f, rr = 0.0f;
-                if (runCrypt_ && engSm_ < 1.0f)
+                // Engine crossfade (~40 ms): each engine's input fades with it, so a
+                // returning engine starts from silence, not from a step.
+                const bool xfading = engSm_ > 0.0f && engSm_ < 1.0f;
+                // Equal power (the engines are uncorrelated) on a sine/cosine law: unlike
+                // sqrt() it has a finite slope at 0, so the last step of the fade is silent.
+                const float gC = xfading ? kb::sinPoly(1.5707963f * (1.0f - engSm_)) : (engSm_ <= 0.0f ? 1.0f : 0.0f);
+                const float gM = xfading ? kb::sinPoly(1.5707963f * engSm_) : (engSm_ >= 1.0f ? 1.0f : 0.0f);
+                if (runCrypt)
                 {
-                    float a, b; crypt_.process(cinL, cinR, a, b);
-                    const float g = std::sqrt(1.0f - engSm_);   // equal power: the engines are uncorrelated
-                    rl += a * g; rr += b * g;
+                    const float in = 1.0f - engSm_;
+                    float a, b; crypt_.process(cinL * in, cinR * in, a, b);
+                    rl += a * gC; rr += b * gC;
                 }
-                if (runMaw_ && engSm_ > 0.0f)
+                if (runMaw || runHall)
                 {
-                    float a, b; maw_.process(cinL, cinR, a, b);
-                    if (runHall_)
+                    float a = 0.0f, b = 0.0f;
+                    if (runMaw) maw_.process(cinL * engSm_, cinR * engSm_, a, b);
+                    if (runHall)
                     {
-                        hallSm_ += k * (hallT - hallSm_);
+                        hallSm_ += k * ((wantHall ? hallT : 0.0f) - hallSm_);
                         float ha, hb; hall_.process(a * hallSm_, b * hallSm_, ha, hb);
                         a += 0.7f * ha; b += 0.7f * hb;
                     }
-                    const float g = std::sqrt(engSm_);
-                    rl += a * g; rr += b * g;
+                    rl += a * gM; rr += b * gM;
                 }
                 rl *= ret; rr *= ret;
                 haunt_.move(3, rl, rr);
@@ -457,7 +470,7 @@ public:
             // Global Mix against the raw input, run through the drive's own (linear)
             // oversampling filters so dry and wet line up and never comb.
             float dryL = inL, dryR = inR;
-            drive_.alignDry(dryL, dryR);
+            drive_.alignDry(dryL, dryR, dryNeeded);
             outL = (dryL + (outL - dryL) * sm_.mix) * sm_.out;
             outR = (dryR + (outR - dryR) * sm_.mix) * sm_.out;
             pan_.process(outL, outR);
@@ -713,7 +726,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 500;         // 0.5.0
+        info.version      = 501;         // 0.5.1
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -735,7 +748,8 @@ private:
     kb::Eye eye_;
     Targets sm_;
     float env_ = 0.0f, envAtk_ = 0.1f, envRel_ = 0.001f;
-    bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false, runCrypt_ = false, runMaw_ = false, runHall_ = false;
+    bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false;
+    kb::Life lifeEcho_, lifeCrypt_, lifeMaw_, lifeHall_;
     float engSm_ = 0.0f, hallSm_ = 0.0f, hauntOnSm_ = 1.0f;
     float echoHold_ = 0.0f, cryptHold_ = 0.0f, sendE_ = 0.0f, sendC_ = 0.0f;
 

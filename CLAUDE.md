@@ -154,6 +154,15 @@ Release loop (per version):
   separate weight instead.
 - make_skin.py output: compare PNGs per channel (`ImageChops.difference(...).getbbox()` on RGBA looks at alpha only)
   before restoring "unchanged" ones.
+- Never clear a big buffer (reset of delay lines) inside `process()`: Katabasis 0.5.0 cleared ~10 MB in one block when
+  a reverb came back, the likely cause of the pops Vox heard on the Live III (2026-12-13). Use `kb::Life` (kb_dsp.h):
+  drain, then wipe a block at a time with `Line::zeroAdvance` once quiet, then sleep. Only prepare/reset may clear.
+- A gain inside a feedback loop must glide (per sample), not step: the step comes out one delay length later as a
+  click (Maw summon -45 dBFS of HF, Crypt Freeze -53, both fixed in 0.5.1). Smooth Freeze, Regen and drain gains.
+- Equal-power crossfades: use sin/cos (`kb::sinPoly`), not sqrt(x): sqrt's infinite slope at 0 clicks at the end.
+- A filter path that wakes from reset (oversampler, dry align) ticks: warm it on a short input history first.
+- `tools/soundcheck/pops.py <binary>` measures switch clicks (HF peak after each event); callgrind
+  (`valgrind --tool=callgrind`) is the reliable CPU measure here, block timing on the shared VM is noise.
 - Velvet Static (voxmnemonic/velvet-static) is GPL-3.0: reuse its colours and ideas, never its code or bitmaps, in this MIT repo.
 
 ## Status log
@@ -209,3 +218,8 @@ Release loop (per version):
   kept, names changed; allowed because nothing is released), presets re-voiced; six EYE augments (read-only params
   90-95), one small layer per effect that grows with level x amount. 0 errors, 0 warnings, host_sim PASS. Skin ~222 MB.
   Not yet on the device.
+- 2026-12-13: Katabasis 0.5.1 (polish and performance, Vox heard pops mostly on the reverb): no buffer clears on the
+  audio thread (Echo/Crypt/Maw/hall drain, flush and sleep via `kb::Life`), loop gains and Freeze glide, fades for
+  Abyss, Maw Tone/Grit/shifter, Echo feedback, Haunt depth and the engine switch (sine law). Switch clicks 30-65 dB
+  quieter offline (pops.py); 10-35% fewer instructions (callgrind). No parameter changes. 0 errors, 0 warnings,
+  host_sim PASS. Not yet on the device.

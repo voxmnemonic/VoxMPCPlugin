@@ -9,7 +9,7 @@ scanlines, fire and blue tear light.
 
 ![pages](docs/preview/all-pages.png)
 
-**Status: 0.5.0 (a vocal Fuzz replaces the Wire wavefolder; each effect now marks the EYE page; 0.4.0 put Crypt and Maw on one page and added Summoned / Unsummoned; 0.3.0 the MAW engine, 0.2.0 AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 to 0.5.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
+**Status: 0.5.1 (polish and performance: no more pops when effects come back, smoother switches, 10-35% less CPU; 0.5.0 a vocal Fuzz replaces the Wire wavefolder; each effect now marks the EYE page; 0.4.0 put Crypt and Maw on one page and added Summoned / Unsummoned; 0.3.0 the MAW engine, 0.2.0 AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 to 0.5.1 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
 The sound was checked offline with a synthetic voice and test signals (aliasing, reverb decay and echo density, 60 s
 stability runs, clicks when switching things); see "Sound engine" below for the numbers.
 See "Check on the device" below for what is still to check. For maintainers, [docs/SUPPORT.md](docs/SUPPORT.md)
@@ -96,6 +96,21 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
 - **Throw** opens its returns over ~10 ms, and the doubler and chorus keep their delay lines filled, so switching any
   of them on no longer clicks.
 - **Mix**: the dry signal runs through the same oversampling filters as the voice, so partial Mix never combs.
+
+**0.5.1 polish (2026-12-13).** Vox heard pops when switching effects on, mostly the reverb. The likely cause: when
+Echo, Crypt, Maw or the dark hall came back into use, `process()` cleared their delay lines, about 10 MB of memory
+writes in one audio block, which can overrun the block on the MPC. Now nothing is cleared on the audio thread. An
+effect that stops being heard drains (its input closes and its loops empty fast), then, once it has stayed below
+-100 dB for 50 ms, wipes its lines a block at a time while idle, then sleeps (no CPU). Coming back it finds clean
+lines and starts at once. Other fixes, measured as the loudest >7 kHz click within 60 ms of the change
+(`tools/soundcheck/pops.py`, 220 Hz sine, 0.5.0 -> 0.5.1):
+Crypt Freeze on/off -53 -> -111 dBFS; Maw Freeze -73 -> -111; Crypt re-summoned on the Maw engine -45 -> -112;
+Haunt summon -63 -> -108; Engine switch -60 -> -90 (equal-power fade on a sine law; sqrt clicked at its end);
+Mix leaving 100% -77 -> -86 (the dry filters wake warm). How it was done: the Crypt and Maw loop gains glide instead
+of stepping, Abyss and the Maw's Tone, Grit and Fall/Rise fade in and out, Echo feedback and input are smoothed, and
+Haunt depth glides per sample. Route changes still dip the drive for 8 ms (the measured change is the new tone, not a
+click). Sound otherwise unchanged: levels within 0.1 dB of 0.5.0, decay times within 0.1 s, 60 s max-feedback runs
+stable, Fuzz aliasing within 3 dB (its curves are now algebraic, cheaper than log/exp).
 
 ### Maw checks (offline, `tools/soundcheck/maw.py`)
 
@@ -239,7 +254,15 @@ MPC Sample (Knob FX): knobs Drive (Velvet), Echo, Crypt; with SHIFT, Double, Dar
 
 ## CPU
 
-Offline, on one desktop core (Xeon 2.3 GHz): about 4.5% of real time with the default program and 7.2% with every
+0.5.1 (callgrind, instructions per second of audio on x86, 0.5.0 -> 0.5.1): nothing on 198 -> 128 M; three drives at
+60 396 -> 286 M; Echo 222 -> 153 M; Crypt 581 -> 461 M; Maw 322 -> 251 M (700 -> 579 M with Dark Tail 100, which
+adds the hall); default program 726 -> 650 M; everything at maximum 977 -> 814 M. Where it went: a drive stage that
+is off skips its 4x oversampling, the Fuzz curves use square roots instead of log/exp, half of each reverb network
+reads linearly, the reverb's smoothers only run while something moves, Auto Pan uses a polynomial sine, and unused
+effects sleep after their tail instead of running silent. Very roughly 45% of a slow A55 core or 20% of a fast A76
+core with everything on (estimated, not measured on the device).
+
+Earlier figures (0.2.0 era): Offline, on one desktop core (Xeon 2.3 GHz): about 4.5% of real time with the default program and 7.2% with every
 section at maximum (the 0.1.0 engine was 1.1% and 2.4%). The extra goes to 4x oversampling, two 16-line reverb
 networks and cubic interpolation everywhere. Expect very roughly 2x that on the Live III's fast (A76) cores and more on
 its slow ones; not yet benchmarked on a device (`tools/bench.sh`). Echo and Crypt are skipped while off (mix at 0, no
@@ -264,6 +287,9 @@ for the 40 ms of a switch).
 - SUMMONED / UNSUMMONED and the EYE switches: one tap flips them (not two), the page and EYE buttons stay in step,
   no click when switching while singing, the page picture darkens when unsummoned. Tapping a button doesn't move a
   Q-Link assignment. The DRIVE ON/OFF buttons don't block taps on their knobs.
+- 0.5.1: summon and unsummon each effect (Echo, Crypt on both engines, Haunt, Drive) while singing, Freeze on and
+  off, Engine switches, Mix away from 100%: no pops. Leave Crypt off for a while and bring it back: it starts at once
+  with no old tail. Push everything to maximum and record: no crackles or dropouts.
 - Save and reload a project; uninstall.
 
 ## Building the skin

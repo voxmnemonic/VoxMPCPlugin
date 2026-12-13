@@ -85,9 +85,27 @@ public:
         }
         for (int c = 0; c < 2; ++c) { pre_[c].reset(); for (auto& l : ap_[c]) l.reset(); }
         shifter_.reset(); shLp_.reset(); shHp_.reset();
-        env_ = 0.0f; energy_ = 0.0f;
-        preSm_ = preT_; primed_ = false;
+        env_ = 0.0f; energy_ = 0.0f; quiet_ = 0;
+        preSm_ = preT_; primed_ = false; gPrimed_ = false;
+        toneAmt_ = 0.0f; activeTone_ = 0; gritAmt_ = 0.0f;
     }
+
+    // --- Going idle without a reset on the audio thread (see Crypt) -----------
+    void setDrain(bool d) { if (d != drain_) { drain_ = d; setup(set_); } }
+    int quietSamples() const { return quiet_; }
+    void clearSmall()
+    {
+        for (int i = 0; i < N; ++i) { tone_[i].reset(); dc_[i].reset(); }
+        shLp_.reset(); shHp_.reset(); shifter_.phase = 0.0f;
+        env_ = 0.0f; energy_ = 0.0f; quiet_ = 0;
+    }
+    void flush(int n)
+    {
+        for (int i = 0; i < N; ++i) line_[i].zeroAdvance(n);
+        for (int c = 0; c < 2; ++c) { pre_[c].zeroAdvance(n); for (auto& l : ap_[c]) l.zeroAdvance(n); }
+        shifter_.buf.zeroAdvance(n);
+    }
+    int flushLength() const { return line_[0].size(); }
 
     void setup(const MawSettings& s)
     {
@@ -117,10 +135,15 @@ public:
         else if (r <= 0.75f) g = 1.0f;
         else                 g = 1.0f + 0.4f * (r - 0.75f) * 4.0f;
         if (s.freeze) g = 1.0f;
+        if (drain_) g = 0.1f;   // not heard: empty the tank fast
         gain_ = g;
         // Each line gets the gain for its own length, so short and long lines die together.
-        for (int i = 0; i < N; ++i) gLine_[i] = std::pow(std::max(g, 1e-4f), lenT_[i] / lmax);
-        if (g < 1e-3f) for (int i = 0; i < N; ++i) gLine_[i] = 0.0f;
+        // Targets only: the loop gains glide per sample (a step on a ringing tank comes
+        // out one line length later as a click, e.g. on summon or Freeze).
+        for (int i = 0; i < N; ++i) gLineT_[i] = std::pow(std::max(g, 1e-4f), lenT_[i] / lmax);
+        if (g < 1e-3f) for (int i = 0; i < N; ++i) gLineT_[i] = 0.0f;
+        gMoving_ = true;
+        if (!gPrimed_) { for (int i = 0; i < N; ++i) gLine_[i] = gLineT_[i]; gPrimed_ = true; }
         passSec_ = lmax / sr_;
 
         // Matrix angle: 0 (identity) .. pi/4 (full mix).
@@ -130,9 +153,12 @@ public:
 
         // Tone: centre (|t| < 2%) is off.
         const float tone = clamp(s.tone, -1.0f, 1.0f);
+        // The filter fades in and out (~20 ms) instead of switching, and a change from
+        // low-pass to high-pass fades out, swaps, and fades back in: no step in the loop.
         toneMode_ = s.freeze ? 0 : (tone < -0.02f ? -1 : (tone > 0.02f ? 1 : 0));
-        if (toneMode_ < 0) { const float hz = 18000.0f * std::pow(400.0f / 18000.0f, std::fabs(tone)); for (auto& f : tone_) f.set(hz, sr_); }
-        if (toneMode_ > 0) { const float hz = 20.0f * std::pow(3000.0f / 20.0f, tone); for (auto& f : tone_) f.set(hz, sr_); }
+        toneLpHz_ = 18000.0f * std::pow(400.0f / 18000.0f, std::fabs(tone));
+        toneHpHz_ = 20.0f * std::pow(3000.0f / 20.0f, std::max(0.0f, tone));
+        applyToneCoefs();
         for (auto& f : dc_) f.set(5.0f, sr_);
 
         // LFO.
@@ -160,7 +186,8 @@ public:
 
         preT_ = std::max(2.0f, s.predelayMs * 0.001f * sr_);
         width_ = clamp(s.width, 0.0f, 1.0f);
-        inGain_ = s.freeze ? 0.0f : 1.0f;
+        inGain_ = (s.freeze || drain_) ? 0.0f : 1.0f;
+        if (drain_) shiftAmt_ = 0.0f;
     }
 
     // How long a thrown tail rings before the Throw hold may let go (seconds).
@@ -177,6 +204,16 @@ public:
         preSm_ += 0.0005f * (preT_ - preSm_);
         modDepth_ += 0.0005f * (modT_ - modDepth_);
         shiftSm_ += 0.001f * (shiftAmt_ - shiftSm_);
+        // Tone: fade toward the wanted filter; swap filter type only once faded out.
+        const float toneT = (toneMode_ != 0 && toneMode_ == activeTone_) ? 1.0f : 0.0f;
+        toneAmt_ += 0.001f * (toneT - toneAmt_);
+        if (toneMode_ != activeTone_ && toneAmt_ < 1e-3f)
+        {
+            activeTone_ = toneMode_; toneAmt_ = 0.0f;
+            for (auto& f : tone_) f.reset();
+            applyToneCoefs();
+        }
+        gritAmt_ += 0.001f * (((node_ == 1 && !set_.freeze) ? 1.0f : 0.0f) - gritAmt_);
 
         // Predelay and input diffusion.
         float x[2] = {inL * inGainSm_, inR * inGainSm_};
@@ -237,14 +274,28 @@ public:
         l *= 0.5f; r *= 0.5f;
 
         // Loop: gain, tone, DC block, node.
+        if (gMoving_)
+        {
+            bool still = true;
+            for (int i = 0; i < N; ++i)
+            {
+                const float d = gLineT_[i] - gLine_[i];
+                if (std::fabs(d) > 1e-6f) { gLine_[i] += clamp(d, -kGStep, kGStep); still = false; }
+                else gLine_[i] = gLineT_[i];
+            }
+            if (still) gMoving_ = false;
+        }
         float peak = 0.0f;
         for (int i = 0; i < N; ++i)
         {
             float y = v[i] * gLine_[i];
-            if (toneMode_ < 0) y = tone_[i].lp(y);
-            else if (toneMode_ > 0) y = tone_[i].hp(y);
+            if (activeTone_ != 0)
+            {
+                const float f = activeTone_ < 0 ? tone_[i].lp(y) : tone_[i].hp(y);
+                y += toneAmt_ * (f - y);
+            }
             y = dc_[i].hp(y);
-            if (node_ == 1 && !set_.freeze) y = mpc::dsp::fastTanh(gritK_ * y) / gritK_;
+            if (gritAmt_ > 1e-4f) y += gritAmt_ * (mpc::dsp::fastTanh(gritK_ * y) / gritK_ - y);
             v[i] = y;
             peak = std::max(peak, std::fabs(y));
         }
@@ -256,8 +307,13 @@ public:
 
         // Feed the tank: input on alternating signs (L -> even lines, R -> odd), plus the shifter.
         float sh = 0.0f;
-        if (shiftSm_ > 1e-4f)
+        if (shiftSm_ <= 1e-4f && shiftAmt_ <= 0.0f && !shClean_)
+        {   // off: wipe the shifter (32 KB) so Fall/Rise never replays an old tank
+            shifter_.reset(); shLp_.reset(); shHp_.reset(); shClean_ = true;
+        }
+        if (shiftSm_ > 1e-4f || shiftAmt_ > 0.0f)
         {
+            shClean_ = false;
             float s = shifter_.process(mono * 0.3536f);
             s = shLp_.lp(shHp_.hp(s));
             sh = s * shiftSm_;
@@ -271,6 +327,7 @@ public:
         energy_ += 0.0005f * (std::fabs(l) + std::fabs(r) - energy_);
         const float mm = 0.5f * (l + r), sd = 0.5f * (l - r) * width_;
         outL = mm + sd; outR = mm - sd;
+        quiet_ = (std::fabs(outL) + std::fabs(outR) < 2e-5f) ? quiet_ + 1 : 0;   // -100 dB
     }
     float tailLevel() const { return energy_; }
 
@@ -282,6 +339,12 @@ private:
     // non-harmonic so the echoes never line up again.
     static constexpr float kSpread[N] = {0.0f, 0.613f, 0.217f, 0.457f, 0.091f, 0.701f, 0.331f, 0.539f};
     static constexpr float kSign[N] = {1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, -1.0f, -1.0f};
+
+    void applyToneCoefs()
+    {
+        if (activeTone_ < 0) for (auto& f : tone_) f.set(toneLpHz_, sr_);
+        if (activeTone_ > 0) for (auto& f : tone_) f.set(toneHpHz_, sr_);
+    }
 
     // 3-stage butterfly of plane rotations (orthogonal for any angle).
     void mixRotate(float* v) const
@@ -303,7 +366,7 @@ private:
     Drift drift_[N];
     PitchShifter shifter_;
     float sr_ = 44100.0f;
-    float lenT_[N] = {}, lenA_[N] = {}, lenB_[N] = {}, xf_[N] = {}, gLine_[N] = {}, lfoPhase_[N] = {};
+    float lenT_[N] = {}, lenA_[N] = {}, lenB_[N] = {}, xf_[N] = {}, gLine_[N] = {}, gLineT_[N] = {}, lfoPhase_[N] = {};
     float gain_ = 0.8f, passSec_ = 0.2f, rotC_ = 1.0f, rotS_ = 0.0f, apG_ = 0.0f;
     int toneMode_ = 0, node_ = 0, move_ = 0;
     bool lfoRandom_ = false, primed_ = false;
@@ -311,6 +374,10 @@ private:
     float slewMax_ = 1.0f, glide_ = 0.001f, xfInc_ = 0.001f, shiftAmt_ = 0.0f, shiftSm_ = 0.0f, gritK_ = 1.5f;
     float preT_ = 1000.0f, preSm_ = 1000.0f, width_ = 1.0f, inGain_ = 1.0f, inGainSm_ = 1.0f;
     float env_ = 0.0f, energy_ = 0.0f, rel_ = 0.0001f;
+    float toneLpHz_ = 18000.0f, toneHpHz_ = 20.0f, toneAmt_ = 0.0f, gritAmt_ = 0.0f;
+    int activeTone_ = 0, quiet_ = 0;
+    bool drain_ = false, shClean_ = true, gMoving_ = false, gPrimed_ = false;
+    static constexpr float kGStep = 0.0005f;   // ~45 ms for a full 0..1 swing at 44.1 kHz
 };
 
 } // namespace kb

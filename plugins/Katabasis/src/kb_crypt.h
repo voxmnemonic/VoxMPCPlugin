@@ -56,6 +56,11 @@ struct CryptSettings
 {
     float size = 0.6f, decay = 3.5f, predelayMs = 30.0f, damp = 0.4f, dark = 0.3f, abyss = 0.0f, mod = 0.3f, width = 1.0f;
     bool  freeze = false;
+    bool operator==(const CryptSettings& o) const
+    {
+        return size == o.size && decay == o.decay && predelayMs == o.predelayMs && damp == o.damp && dark == o.dark &&
+               abyss == o.abyss && mod == o.mod && width == o.width && freeze == o.freeze;
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -72,12 +77,14 @@ public:
     {
         sr_ = (float)sr;
         mpc::dsp::Xorshift32 rng(seed);
+        maxSize_ = 0;
         for (int i = 0; i < N; ++i)
         {
             // Geometric spread, jittered, so no two lines share a common period.
             const float t = ((float)i + 0.5f + 0.35f * rng.nextBipolar()) / (float)N;
             baseMs_[i] = minMs * std::pow(maxMs / minMs, t);
             line_[i].prepare((int)((baseMs_[i] * kMaxScale + 8.0f) * 0.001f * sr_) + 8);
+            maxSize_ = std::max(maxSize_, line_[i].size());
             modOffset_[i] = rng.nextFloat();
             modSpread_[i] = 0.6f + 0.8f * rng.nextFloat();
         }
@@ -85,12 +92,20 @@ public:
     }
     void reset()
     {
-        for (int i = 0; i < N; ++i) { line_[i].reset(); s_[i] = 0.0f; modPhase_[i] = modOffset_[i]; }
+        for (int i = 0; i < N; ++i) line_[i].reset();
+        clearSmall();
         primed_ = false; primedMod_ = false;
     }
+    // Small state only (filters, LFO phases): cheap, safe on the audio thread.
+    void clearSmall() { for (int i = 0; i < N; ++i) { s_[i] = 0.0f; modPhase_[i] = modOffset_[i]; } }
+    // Idle wipe: let n samples of silence pass through every line (bounded work).
+    void zeroAdvance(int n) { for (int i = 0; i < N; ++i) line_[i].zeroAdvance(n); }
+    int maxSize() const { return maxSize_; }
+
     // scale: line length multiplier (0.4..1.5); t60: seconds below the corner;
     // hfRatio: top-end T60 / t60; cornerHz: where the shelf turns over.
-    void setup(float scale, float t60, float hfRatio, float cornerHz, float modMs, float modRate, bool freeze)
+    // drain: the network is not heard; empty it fast (-12 dB a pass) so it can go idle.
+    void setup(float scale, float t60, float hfRatio, float cornerHz, float modMs, float modRate, bool freeze, bool drain = false)
     {
         scale = clamp(scale, 0.2f, kMaxScale);
         const float r = clamp(hfRatio, 0.02f, 1.0f);
@@ -99,30 +114,56 @@ public:
         for (int i = 0; i < N; ++i)
         {
             lenT_[i] = baseMs_[i] * 0.001f * sr_ * scale;
-            if (freeze) { gLo_[i] = gHi_[i] = 1.0f; continue; }
+            if (drain)       { gLoT_[i] = gHiT_[i] = 0.25f; continue; }
+            if (freeze)      { gLoT_[i] = gHiT_[i] = 1.0f; continue; }
             const float sec = lenT_[i] / sr_, t = std::max(0.05f, t60);
-            gLo_[i] = std::pow(10.0f, -3.0f * sec / t);
-            gHi_[i] = std::pow(10.0f, -3.0f * sec / (t * r));
+            gLoT_[i] = std::pow(10.0f, -3.0f * sec / t);
+            gHiT_[i] = std::pow(10.0f, -3.0f * sec / (t * r));
         }
-        if (!primed_) { for (int i = 0; i < N; ++i) len_[i] = lenT_[i]; primed_ = true; }
+        if (!primed_)
+        {
+            for (int i = 0; i < N; ++i) { len_[i] = lenT_[i]; gLo_[i] = gLoT_[i]; gHi_[i] = gHiT_[i]; }
+            primed_ = true;
+        }
+        settle();
         // Frozen loops are lossless, so they must not move: a moving read adds a
         // little energy every pass. The depth glides to zero instead of jumping.
-        modDepthT_ = freeze ? 0.0f : std::max(0.0f, modMs) * 0.001f * sr_;
+        modDepthT_ = (freeze || drain) ? 0.0f : std::max(0.0f, modMs) * 0.001f * sr_;
         if (!primedMod_) { modDepth_ = modDepthT_; primedMod_ = true; }
-        for (int i = 0; i < N; ++i) modInc_[i] = modRate * modSpread_[i] / sr_;
+        for (int i = 0; i < N; i += 2) modInc_[i] = modRate * modSpread_[i] / sr_;
+    }
+    // Once a block: glides run only while something is still moving.
+    void settle()
+    {
+        gliding_ = false; gainMoving_ = false;
+        for (int i = 0; i < N; ++i)
+        {
+            if (std::fabs(lenT_[i] - len_[i]) > 0.01f) gliding_ = true; else len_[i] = lenT_[i];
+            if (std::fabs(gLoT_[i] - gLo_[i]) > 1e-6f || std::fabs(gHiT_[i] - gHi_[i]) > 1e-6f) gainMoving_ = true;
+            else { gLo_[i] = gLoT_[i]; gHi_[i] = gHiT_[i]; }
+        }
     }
     // in[16]: what to add to each line; out[16]: the line outputs (after absorption).
+    // Half the lines (the even ones) are modulated with cubic reads; the others are
+    // fixed and read linearly (exact once Size has settled). Eight moving lines are
+    // plenty to keep the tail from ringing metallic, at half the cost.
     void process(const float* in, float* out)
     {
+        if (gliding_) for (int i = 0; i < N; ++i) len_[i] += 0.0002f * (lenT_[i] - len_[i]);   // Size moves: glide
+        if (gainMoving_)
+            for (int i = 0; i < N; ++i) { gLo_[i] += 0.002f * (gLoT_[i] - gLo_[i]); gHi_[i] += 0.002f * (gHiT_[i] - gHi_[i]); }
+        modDepth_ += 0.0002f * (modDepthT_ - modDepth_);
         float v[N];
         for (int i = 0; i < N; ++i)
         {
-            len_[i] += 0.0002f * (lenT_[i] - len_[i]);        // glide when Size moves
-            if (i == 0) modDepth_ += 0.0002f * (modDepthT_ - modDepth_);
-            modPhase_[i] += modInc_[i];
-            if (modPhase_[i] >= 1.0f) modPhase_[i] -= 1.0f;
-            const float d = len_[i] + modDepth_ * (1.0f + mpc::dsp::fastSin01(modPhase_[i]));
-            const float x = line_[i].hermite(d);
+            float x;
+            if ((i & 1) == 0)
+            {
+                modPhase_[i] += modInc_[i];
+                if (modPhase_[i] >= 1.0f) modPhase_[i] -= 1.0f;
+                x = line_[i].hermite(len_[i] + modDepth_ * (1.0f + mpc::dsp::fastSin01(modPhase_[i])));
+            }
+            else x = line_[i].linear(len_[i]);
             // TPT one-pole split at the corner: lows keep gLo, highs get gHi.
             const float vv = shelfG_ * (x - s_[i]);
             const float lo = vv + s_[i];
@@ -137,9 +178,11 @@ public:
 private:
     static constexpr float kMaxScale = 1.6f;
     Line line_[N];
-    float sr_ = 44100.0f, baseMs_[N] = {}, lenT_[N] = {}, len_[N] = {}, gLo_[N] = {}, gHi_[N] = {}, s_[N] = {}, shelfG_ = 0.3f;
+    float sr_ = 44100.0f, baseMs_[N] = {}, lenT_[N] = {}, len_[N] = {}, s_[N] = {}, shelfG_ = 0.3f;
+    float gLo_[N] = {}, gHi_[N] = {}, gLoT_[N] = {}, gHiT_[N] = {};
     float modDepth_ = 0.0f, modDepthT_ = 0.0f, modPhase_[N] = {}, modOffset_[N] = {}, modSpread_[N] = {}, modInc_[N] = {};
-    bool primed_ = false, primedMod_ = false;
+    int maxSize_ = 0;
+    bool primed_ = false, primedMod_ = false, gliding_ = false, gainMoving_ = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -184,10 +227,37 @@ public:
         for (auto& f : abyssLp_) f.reset();
         for (int c = 0; c < 2; ++c) { pre_[c].reset(); hp1_[c].reset(); hp2_[c].reset(); lp_[c].reset(); }
         for (auto& st : diff_) for (auto& l : st) l.reset();
-        tailMono_ = 0.0f; tailEnergy_ = 0.0f; preSm_ = -1.0f; feedSm_ = feed_;
+        tailMono_ = 0.0f; tailEnergy_ = 0.0f; preSm_ = -1.0f; feedSm_ = feed_; quiet_ = 0; primedSet_ = false;
+        abyssSm_ = 0.0f; abyssClean_ = true;
     }
-    void setup(const CryptSettings& s)
+
+    // --- Going idle without a reset on the audio thread -----------------------
+    // drain: not heard any more; mute the input and empty the loops fast. Undoing it
+    // is seamless (nothing was cleared). Once quiet, flush() wipes the lines a block
+    // at a time (bounded work), and then the Crypt can sleep with clean buffers.
+    void setDrain(bool d) { if (d != drain_) { drain_ = d; setup(set_, true); } }
+    int quietSamples() const { return quiet_; }
+    void clearSmall()
     {
+        body_.clearSmall(); tail_.clearSmall();
+        for (auto& f : abyssHp_) f.reset();
+        for (auto& f : abyssLp_) f.reset();
+        for (int c = 0; c < 2; ++c) { hp1_[c].reset(); hp2_[c].reset(); lp_[c].reset(); }
+        tailMono_ = 0.0f; tailEnergy_ = 0.0f; quiet_ = 0;
+    }
+    void flush(int n)
+    {
+        body_.zeroAdvance(n); tail_.zeroAdvance(n); abyss_.buf.zeroAdvance(n);
+        for (int c = 0; c < 2; ++c) pre_[c].zeroAdvance(n);
+        for (auto& st : diff_) for (auto& l : st) l.zeroAdvance(n);
+    }
+    int flushLength() const { return std::max(std::max(body_.maxSize(), tail_.maxSize()), pre_[0].size()); }
+
+    // Per block. The coefficient work (64 pow calls) is skipped when nothing changed.
+    void setup(const CryptSettings& s, bool force = false)
+    {
+        if (!force && primedSet_ && s == set_) { body_.settle(); tail_.settle(); return; }
+        primedSet_ = true;
         set_ = s;
         const float size = clamp(s.size, 0.0f, 1.0f), dark = clamp(s.dark, 0.0f, 1.0f), mod = clamp(s.mod, 0.0f, 1.0f);
         const float scale = 0.4f + 1.1f * size;
@@ -196,19 +266,19 @@ public:
         const float damp = clamp(s.damp, 0.0f, 1.0f);
         const float corner = 9000.0f * std::pow(0.15f, damp);
         const float ratio = 0.5f - 0.4f * damp;
-        body_.setup(scale, s.decay, ratio, corner, 0.15f + 0.9f * mod, 0.25f + 0.9f * mod, s.freeze);
+        body_.setup(scale, s.decay, ratio, corner, 0.15f + 0.9f * mod, 0.25f + 0.9f * mod, s.freeze, drain_);
         // The Dark Tail rings longer and much darker: its corner drops toward 300 Hz.
         tail_.setup(scale, s.decay * (1.0f + 1.5f * dark), ratio * (1.0f - 0.7f * dark),
-                    std::max(300.0f, corner * (1.0f - 0.85f * dark)), 0.4f + 2.6f * mod, 0.08f + 0.35f * mod, s.freeze);
+                    std::max(300.0f, corner * (1.0f - 0.85f * dark)), 0.4f + 2.6f * mod, 0.08f + 0.35f * mod, s.freeze, drain_);
         preT_ = std::max(2.0f, s.predelayMs * 0.001f * sr_);
         if (preSm_ < 0.0f) preSm_ = preT_;
         width_ = clamp(s.width, 0.0f, 1.0f);
-        inGain_ = s.freeze ? 0.0f : 1.0f;
+        inGain_ = (s.freeze || drain_) ? 0.0f : 1.0f;
         // Frozen: the body stops feeding the tail, or the lossless tail would fill up forever.
         feed_ = s.freeze ? 0.0f : 0.2f + 0.45f * dark;
         bodyLevel_ = 1.0f - 0.45f * dark;
         tailLevel_ = 0.3f + 1.25f * dark;
-        abyssIn_ = clamp(s.abyss, 0.0f, 1.0f);
+        abyssIn_ = drain_ ? 0.0f : clamp(s.abyss, 0.0f, 1.0f);
         abyssFb_ = s.freeze ? 0.0f : 0.5f * abyssIn_;
         erLevel_ = 0.22f * (1.0f - 0.6f * dark);
     }
@@ -243,13 +313,22 @@ public:
         body_.process(inB, outB);
 
         // Abyss: octave-down shadow of the voice plus the tail falling through again.
+        // Abyss fades in and out (~20 ms); its shifter only runs while it is heard and is
+        // wiped (32 KB) once it is off, so turning it back on never replays old sound.
         float shadow = 0.0f;
-        if (abyssIn_ > 0.001f)
+        abyssSm_ += 0.001f * (abyssIn_ - abyssSm_);
+        if (abyssSm_ > 1e-4f || abyssIn_ > 0.0f)
         {
+            abyssClean_ = false;
             float a = abyss_.process(0.5f * (x[0] + x[1]) + abyssFb_ * tailMono_);
             a = abyssHp_[1].hp(abyssHp_[0].hp(a));
             a = abyssLp_[1].lp(abyssLp_[0].lp(a));
-            shadow = mpc::dsp::fastTanh(a * 1.5f) * 0.6667f * abyssIn_;
+            shadow = mpc::dsp::fastTanh(a * 1.5f) * 0.6667f * abyssSm_;
+        }
+        else if (!abyssClean_)
+        {
+            abyss_.reset(); for (auto& f : abyssHp_) f.reset(); for (auto& f : abyssLp_) f.reset();
+            abyssClean_ = true; abyssSm_ = 0.0f;
         }
 
         // Dark Tail.
@@ -274,6 +353,7 @@ public:
         tailEnergy_ += 0.0005f * (std::fabs(outT[0]) + std::fabs(outT[1]) - tailEnergy_);
         const float m = 0.5f * (l + r), sd = 0.5f * (l - r) * width_;
         outL = m + sd; outR = m - sd;
+        quiet_ = (std::fabs(outL) + std::fabs(outR) < 2e-5f) ? quiet_ + 1 : 0;   // -100 dB
     }
     float tailLevel() const { return tailEnergy_; }
 private:
@@ -290,7 +370,9 @@ private:
     CryptSettings set_;
     float sr_ = 44100.0f, preT_ = 1000.0f, preSm_ = -1.0f, width_ = 1.0f, inGain_ = 1.0f, inGainSm_ = 1.0f;
     float feed_ = 0.3f, feedSm_ = 0.3f, bodyLevel_ = 1.0f, tailLevel_ = 0.5f, abyssIn_ = 0.0f, abyssFb_ = 0.0f, erLevel_ = 0.2f;
-    float tailMono_ = 0.0f, tailEnergy_ = 0.0f;
+    float tailMono_ = 0.0f, tailEnergy_ = 0.0f, abyssSm_ = 0.0f;
+    int quiet_ = 0;
+    bool drain_ = false, abyssClean_ = true, primedSet_ = false;
 };
 
 } // namespace kb

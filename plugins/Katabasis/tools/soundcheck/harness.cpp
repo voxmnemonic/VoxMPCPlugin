@@ -49,20 +49,28 @@ int main(int argc, char** argv)
     ctx.sampleRate = sr; ctx.numInputs = 2; ctx.numOutputs = 2; ctx.transport.bpm = 120.0;
     auto t0 = std::chrono::steady_clock::now();
     unsigned rs = 1;
+    double worst = 0.0, worstAt = 0.0, sumRatio = 0.0; long blocks = 0;
+    const int fixedBlock = getenv("KB_BLOCK") ? atoi(getenv("KB_BLOCK")) : 0;   // e.g. 128 like the MPC
     for (int pos = 0; pos < n;)
     {
         rs = rs * 1103515245u + 12345u;
-        int bs = 32 + (int)((rs >> 16) % 481); if (bs > n - pos) bs = n - pos;
+        int bs = fixedBlock > 0 ? fixedBlock : 32 + (int)((rs >> 16) % 481); if (bs > n - pos) bs = n - pos;
         for (auto& e : evs) if (e.at >= pos && e.at < pos + bs) k.set(e.idx, e.val);
         for (int i = 0; i < bs; ++i) { bl[i] = in[pos + i]; br[i] = in[pos + i]; }
         float* ins[2] = {bl.data(), br.data()};
         ctx.inputs = ins; ctx.outputs = ins; ctx.numFrames = bs;
+        auto b0 = std::chrono::steady_clock::now();
         k.process(ctx);
+        const double bt = std::chrono::duration<double>(std::chrono::steady_clock::now() - b0).count();
+        const double ratio = bt / (bs / (double)sr);
+        if (pos > sr / 2 && ratio > worst) { worst = ratio; worstAt = pos / (double)sr; }
+        sumRatio += ratio; ++blocks;
         for (int i = 0; i < bs; ++i) { L[pos + i] = bl[i]; R[pos + i] = br[i]; }
         pos += bs;
     }
     auto t1 = std::chrono::steady_clock::now();
     double secs = std::chrono::duration<double>(t1 - t0).count();
+    fprintf(stderr, "worst block: %.1f%% of its duration at %.2f s (mean %.2f%%)\n", 100.0 * worst, worstAt, 100.0 * sumRatio / (double)blocks);
     fprintf(stderr, "realtime factor: %.1fx  (%.2f%% of one core)\n", (n / (double)sr) / secs, 100.0 * secs / (n / (double)sr));
     writeWav(argv[2], L, R, sr);
     return 0;
