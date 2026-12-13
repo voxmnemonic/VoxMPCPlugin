@@ -1,0 +1,306 @@
+{
+  "kit": {
+    "theme": "mpc-red",
+    "accent": "ffeb1e28"
+  },
+  "qlinkGroups": "columns",
+  "pages": [
+    {
+      "name": "EYE",
+      "controls": [
+        {
+          "param": "Input",
+          "widget": "knob"
+        },
+        {
+          "param": "Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Output",
+          "widget": "knob"
+        },
+        {
+          "param": "Throw",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "DRIVE",
+      "controls": [
+        {
+          "param": "Velvet",
+          "widget": "knob"
+        },
+        {
+          "param": "Rust",
+          "widget": "knob"
+        },
+        {
+          "param": "Fuzz",
+          "widget": "knob"
+        },
+        {
+          "param": "Route",
+          "widget": "switch"
+        },
+        {
+          "param": "Velvet Tone",
+          "widget": "knob"
+        },
+        {
+          "param": "Rust Tone",
+          "widget": "knob"
+        },
+        {
+          "param": "Fuzz Tone",
+          "widget": "knob"
+        },
+        {
+          "param": "Drive Mix",
+          "widget": "fader"
+        },
+        {
+          "param": "Velvet Lvl",
+          "widget": "knob"
+        },
+        {
+          "param": "Rust Lvl",
+          "widget": "knob"
+        },
+        {
+          "param": "Fuzz Lvl",
+          "widget": "knob"
+        },
+        {
+          "param": "Low Cut",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "GHOSTS",
+      "controls": [
+        {
+          "param": "Double",
+          "widget": "fader"
+        },
+        {
+          "param": "Chorus",
+          "widget": "fader"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Detune",
+          "widget": "knob"
+        },
+        {
+          "param": "Chr Rate",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Dbl Time",
+          "widget": "knob"
+        },
+        {
+          "param": "Chr Depth",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Dbl Width",
+          "widget": "knob"
+        },
+        {
+          "param": "Chr Width",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "ECHO",
+      "controls": [
+        {
+          "param": "Echo",
+          "widget": "fader"
+        },
+        {
+          "param": "Echo Tone",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Echo Sync",
+          "widget": "knob"
+        },
+        {
+          "param": "Wobble",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Echo Time",
+          "widget": "knob"
+        },
+        {
+          "param": "Duck",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Feedback",
+          "widget": "knob"
+        },
+        {
+          "param": "Echo Mode",
+          "widget": "switch"
+        }
+      ]
+    },
+    {
+      "name": "CRYPT",
+      "controls": [
+        {
+          "param": "Dense",
+          "widget": "knob"
+        },
+        {
+          "param": "Maw Tone",
+          "widget": "knob"
+        },
+        {
+          "param": "Maw LFO",
+          "widget": "knob"
+        },
+        {
+          "param": "Crypt",
+          "widget": "fader"
+        },
+        {
+          "param": "Regen",
+          "widget": "knob"
+        },
+        {
+          "param": "Node",
+          "widget": "switch"
+        },
+        {
+          "param": "LFO Rate",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Maw Time",
+          "widget": "knob"
+        },
+        {
+          "param": "Time Move",
+          "widget": "switch"
+        },
+        {
+          "param": "Dark Tail",
+          "widget": "knob"
+        },
+        "empty",
+        {
+          "param": "Maw Sync",
+          "widget": "knob"
+        },
+        {
+          "param": "Abyss",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "HAUNT",
+      "controls": [
+        {
+          "param": "Haunt",
+          "widget": "knob"
+        },
+        {
+          "param": "Throw",
+          "widget": "switch"
+        },
+        {
+          "param": "Eye",
+          "widget": "switch"
+        },
+        "empty",
+        {
+          "param": "Haunt Rate",
+          "widget": "knob"
+        },
+        {
+          "param": "Throw To",
+          "widget": "switch"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Haunt Depth",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Spread",
+          "widget": "knob"
+        }
+      ]
+    },
+    {
+      "name": "PAN",
+      "controls": [
+        {
+          "param": "Auto Pan",
+          "widget": "knob"
+        },
+        {
+          "param": "Pan Phase",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        {
+          "param": "Pan Sync",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Pan Rate",
+          "widget": "knob"
+        },
+        "empty",
+        "empty",
+        "empty",
+        {
+          "param": "Pan Depth",
+          "widget": "knob"
+        }
+      ]
+    }
+  ],
+  "style": {
+    "background": "ff000000",
+    "accent": "ffeb1e28",
+    "text": "ffe8dcc0",
+    "muted": "ff6e6454"
+  }
+}
