@@ -425,7 +425,7 @@ def wings_frames():
 # Page pictures: film strips bound to the read-only View parameters, plus the
 # EYE page's omens. Frame layouts must match src/kb_views.h (checked below).
 # ---------------------------------------------------------------------------
-VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 16, "View Echo": 24, "View Crypt": 32, "View Haunt": 30}
+VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 40, "View Echo": 24, "View Crypt": 32, "View Haunt": 30}
 OMEN_FRAMES = 64
 OMENS = [("moth", 1, 12), ("eyes", 13, 8), ("figure", 21, 10), ("whisper", 31, 12), ("hand", 43, 10), ("bird", 53, 11)]
 STAGES = ["VELVET", "RUST", "WIRE"]
@@ -442,7 +442,7 @@ def check_views_header():
     src = open(os.path.join(PROJ, "src", "kb_views.h")).read()
     import re
     c = {k: int(v) for k, v in re.findall(r"constexpr int (k\w+) = (\d+);", src)}
-    want = {"View Drive": 3 * c["kDriveLevels"], "View Ghosts": c["kGhostSteps"] ** 2, "View Echo": 4 * c["kEchoFb"],
+    want = {"View Drive": 3 * c["kDriveLevels"], "View Ghosts": c["kGhostDouble"] * c["kGhostDetune"], "View Echo": 4 * c["kEchoFb"],
             "View Crypt": c["kCryptPre"] * c["kCryptDecay"], "View Haunt": 5 * c["kHauntDepth"]}
     omens = [tuple(map(int, m)) for m in re.findall(r"\{(\d+), (\d+)\}", src.split("kOmens[6]")[1].split(";")[0])]
     if want != VIEW_FRAMES or c["kOmenFrames"] != OMEN_FRAMES or omens != [(a, b) for _, a, b in OMENS]:
@@ -779,9 +779,10 @@ def face(im, cx, cy, s, o, seed=0, robe_to=None):
                 x += side * rnd.choice((0, 1)); y += 1
 
 
-def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0):
+def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0, gore=0.0):
     """The GHOSTS figure: the cowl and empty face with two small blue eyes. As o rises the head
-    tips back (face and eyes ride up and flatten) and a mouth tears open below the chin, ringed with teeth."""
+    tips back (face and eyes ride up and flatten) and a mouth tears open below the chin, ringed with teeth.
+    gore (Detune, 0..1): the eyes burn brighter, the teeth bleed and small bloody tongues hang out."""
     rnd = random.Random(seed)
     px = img.load()
     W_, H_ = img.width, img.height
@@ -811,8 +812,33 @@ def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0):
             P_(x, y, P["void"])
     ey = fy - fh * 0.25
     for ex in (cx - int(4 * scale * (1 - 0.2 * o)), cx + int(4 * scale * (1 - 0.2 * o))):
-        P_(ex, ey, P["tear"][1] if shade_shift > 2 else P["tear"][0])
+        if gore > 0:                          # the glow around each eye
+            r = 1 + gore * 2.2 * scale
+            for dy in range(-int(r) - 1, int(r) + 2):
+                for dx in range(-int(r) - 1, int(r) + 2):
+                    dist = abs(dx) + abs(dy)
+                    if 0 < dist <= r and dith(int(ex + dx), int(ey + dy), gore * 0.9 * (1 - dist / (r + 1))):
+                        P_(ex + dx, ey + dy, P["tear"][1] if dist <= r / 2 else P["tear"][0])
+        eye = P["tear"][1] if shade_shift > 2 else P["tear"][0]
+        if gore > 0.3:
+            eye = P["flash"] if gore > 0.8 else P["tear"][2]
+        P_(ex, ey, eye)
+
+    def tongue(x0, y0, L, wd):
+        """A small bloody tongue hanging from (x0, y0)."""
+        for k in range(int(L)):
+            sway = math.sin(k * 0.6 + seed) * 0.6
+            for dx in range(-int(wd), int(wd) + 1):
+                col = (196, 72, 84) if abs(dx) < wd or wd == 0 else (128, 30, 44)   # flesh
+                if k == int(L) - 1:
+                    col = P["red"]
+                P_(x0 + dx + sway, y0 + k, col)
+        if gore > 0.6:
+            for k in range(int(2 + 3 * gore)):
+                P_(x0 + math.sin(int(L) * 0.6 + seed) * 0.6, y0 + L + k, P["red"])
     if o < 0.06:
+        if gore > 0.5:
+            tongue(cx, fy + fh * 0.9, 1 + gore * 2 * scale, 0)
         return
     # the mouth, under the chin, down the throat
     yt = fy + fh * 0.7
@@ -822,6 +848,8 @@ def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0):
     if o < 0.18:                             # first a seam
         for y in range(int(yt), int(yt + mh)):
             P_(cx + (1 if (y // 2) % 2 else 0), y, P["v"][0])
+        if gore > 0.3:
+            tongue(cx, yt + mh, 1 + gore * 3 * scale, 0)
         return
     ry = mh / 2
     for y in range(int(cy - ry) - 1, int(cy + ry) + 2):
@@ -840,12 +868,25 @@ def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0):
             f = 1 - (k + 0.8) / max(mw, ry)
             x = cx + math.cos(r) * mw * f
             y = cy + math.sin(r) * ry * (1 - (k + 0.8) / ry)
-            P_(x, y, P["bone"][3] if k < L - 1 else P["bone"][2])
-    if o > 0.6:                              # drool
+            bloody = gore > 0 and rnd.random() < gore * 0.7 and k >= L - 2
+            P_(x, y, P["red"] if bloody else (P["bone"][3] if k < L - 1 else P["bone"][2]))
+    if o > 0.6:                              # drool (blood, once Detune is up)
         for _ in range(int(3 * o * scale)):
             x = cx + rnd.uniform(-mw * 0.6, mw * 0.6)
             for k in range(rnd.randrange(2, int(4 + 6 * o))):
-                P_(x, cy + ry + k, P["bone"][1] if k < 2 else P["v"][1])
+                if gore > 0.5:
+                    P_(x, cy + ry + k, P["red"] if k < 3 else P["v"][6])
+                else:
+                    P_(x, cy + ry + k, P["bone"][1] if k < 2 else P["v"][1])
+    if gore > 0:                             # tongues lolling over the lower teeth
+        tongue(cx + rnd.choice((-1, 0, 1)) * mw * 0.25, cy + ry * 0.55, ry * 0.45 + gore * (3 + 6 * o) * scale,
+               max(0, int(0.6 * scale + 0.5 * o)))
+        if gore > 0.5:                       # blood running from the lips
+            for _ in range(int(2 + 4 * gore)):
+                a = rnd.uniform(0.15, 0.85) * math.pi
+                x, y = cx + math.cos(a) * mw, cy + math.sin(a) * ry
+                for k in range(rnd.randrange(1, int(3 + 5 * gore))):
+                    P_(x, y + k, P["red"] if k < 2 else P["v"][6])
     if o > 0.85:                             # it opens past the hood
         for side in (-1, 1):
             for k in range(int(4 * scale)):
@@ -855,55 +896,76 @@ def hooded_maw(img, cx, top, scale, shade_shift, o, seed=0):
 GHOST_MAW_PAIRS = [(30, 14, 0.95, 1, 1), (48, 10, 0.8, 5, 1), (16, 2, 0.7, 9, 0)]   # (x offset, top, scale, first frame, shade)
 
 
+_GHOST_CACHE = []
+
+
 def ghost_face_frames():
+    """View Ghosts: Double (10 steps) x Detune (4 steps). Returns whole frames (cached)."""
+    if _GHOST_CACHE:
+        return _GHOST_CACHE[0]
     frames = []
     w, h = GHOST_SIZE
-    for f in range(DOUBLE_FRAMES):
-        o = f / (DOUBLE_FRAMES - 1)
-        im = blank(w, h)
-        ImageDraw.Draw(im).rectangle([0, 0, w - 1, h - 1], fill=rgba(P["void"]))
-        for x in range(4, w - 4, 2):
-            put(im, x, 82, P["v"][2])
-        shown = 0
-        for (dx, top, sc, first, sh) in (GHOST_MAW_PAIRS[2], GHOST_MAW_PAIRS[1], GHOST_MAW_PAIRS[0]):
-            lv = clamp01((f - first + 1) / 3)
-            if lv <= 0:
-                continue
-            shown += 1 if lv > 0.5 else 0
-            for side in (-1, 1):
-                tmp = blank(w, h)
-                hooded_maw(tmp, 60 + side * dx, top, sc, sh, clamp01(o * 1.1), seed=first * 3 + side)
-                blit_dither(im, tmp, lv)
-        hooded_maw(im, 60, 8, 1.25, 4, o, seed=1)
-        d = ImageDraw.Draw(im)
-        d.rectangle([0, 83, w - 1, h - 1], fill=rgba(P["void"]))
-        cap = "THEY ARE ALL SINGING" if f == DOUBLE_FRAMES - 1 else MOUTHS[min(4, shown)]
-        text_px(im, (w - text_w(cap)) // 2, 84, cap, rgba(P["red"] if f == DOUBLE_FRAMES - 1 else P["bone"][1]))
-        frm = plate(w, h)
-        frm.alpha_composite(im.crop((1, 1, w - 1, h - 1)), (1, 1))
-        frames.append(finish(frm))
-    return frames, (GHOST_ORIGIN[0] * PX, GHOST_ORIGIN[1] * PX)
+    nd, ng = 10, 4
+    for fi in range(nd):
+        o = fi / (nd - 1)
+        f = int(round(o * (DOUBLE_FRAMES - 1)))   # pair fade-ins keep their old 16-step timing
+        for g in range(ng):
+            gore = g / (ng - 1)
+            im = blank(w, h)
+            ImageDraw.Draw(im).rectangle([0, 0, w - 1, h - 1], fill=rgba(P["void"]))
+            for x in range(4, w - 4, 2):
+                put(im, x, 82, P["v"][2])
+            shown = 0
+            for (dx, top, sc, first, sh) in (GHOST_MAW_PAIRS[2], GHOST_MAW_PAIRS[1], GHOST_MAW_PAIRS[0]):
+                lv = clamp01((f - first + 1) / 3)
+                if lv <= 0:
+                    continue
+                shown += 1 if lv > 0.5 else 0
+                for side in (-1, 1):
+                    tmp = blank(w, h)
+                    hooded_maw(tmp, 60 + side * dx, top, sc, sh, clamp01(o * 1.1), seed=first * 3 + side, gore=gore)
+                    blit_dither(im, tmp, lv)
+            hooded_maw(im, 60, 8, 1.25, 4, o, seed=1, gore=gore)
+            d = ImageDraw.Draw(im)
+            d.rectangle([0, 83, w - 1, h - 1], fill=rgba(P["void"]))
+            cap = "THEY ARE ALL SINGING" if fi == nd - 1 else MOUTHS[min(4, shown)]
+            if g == ng - 1 and fi < nd - 1:
+                cap = "THEY ARE HUNGRY"
+            text_px(im, (w - text_w(cap)) // 2, 84, cap, rgba(P["red"] if (fi == nd - 1 or g == ng - 1) else P["bone"][1]))
+            frm = plate(w, h)
+            frm.alpha_composite(im.crop((1, 1, w - 1, h - 1)), (1, 1))
+            frames.append(finish(frm))
+    _GHOST_CACHE.append((frames, (GHOST_ORIGIN[0] * PX, GHOST_ORIGIN[1] * PX)))
+    return _GHOST_CACHE[0]
+
+
+def ghost_face_band(top_half):
+    """The faces strip in two bands, so 40 frames stay well under the device's strip-height limit."""
+    frames, (ox, oy) = ghost_face_frames()
+    hh = frames[0].height // 2
+    y0, y1 = (0, hh) if top_half else (hh, frames[0].height)
+    return [f.crop((0, y0, f.width, y1)) for f in frames], (ox, oy + y0)
 
 
 def ghost_shimmer_frames():
-    """View Ghosts: chorus mix (4) x chorus depth (4): blue breath drifting over the heads."""
+    """Chorus (8 steps): blue breath drifting over the heads."""
     frames = []
     w, h = CHORUS_SIZE
-    for c in range(4):
-        for dp in range(4):
-            im = blank(w, h)
-            for i in range(c * 2):
-                y0 = 6 + i * 5
-                amp = 0.5 + dp * 1.4
-                for x in range(2, w - 2):
-                    y = int(round(y0 + amp * math.sin(x * (0.16 + 0.03 * dp) + i * 1.9)))
-                    if dith(x + i, y, 0.3 + 0.1 * c):
-                        put(im, x, y, P["tear"][0] if (x + i) % 5 else P["tear"][1])
-            rnd = random.Random(c * 4 + dp)
-            for _ in range(c * dp * 2):
-                put(im, rnd.randrange(3, w - 3), rnd.randrange(2, h - 2), P["tear"][2])
-            frames.append(scanlines(up(im, PX)))
+    for i in range(8):
+        c = i * 3 / 7
+        im = blank(w, h)
+        for k in range(int(round(c * 2))):
+            y0 = 6 + k * 5
+            for x in range(2, w - 2):
+                y = int(round(y0 + 3.3 * math.sin(x * 0.22 + k * 1.9)))
+                if dith(x + k, y, 0.3 + 0.1 * c):
+                    put(im, x, y, P["tear"][0] if (x + k) % 5 else P["tear"][1])
+        rnd = random.Random(i)
+        for _ in range(int(c * 4)):
+            put(im, rnd.randrange(3, w - 3), rnd.randrange(2, h - 2), P["tear"][2])
+        frames.append(scanlines(up(im, PX)))
     return frames, ((GHOST_ORIGIN[0]) * PX, (GHOST_ORIGIN[1] + 2) * PX)
+
 
 # --- ECHO: a corridor where your voice comes back ----------------------------
 COR = (168, 14, 302, 140)          # corridor box (low-res page coords)
@@ -1435,6 +1497,338 @@ def haunt_eye_frames():
     return frames, (250 * PX, 16 * PX)
 
 
+# --- PAN: the pendulum (compact; cols 2-3) -----------------------------------
+PAN_BOX = (190, 30, 96, 64)        # low-res x, y, w, h
+PIVOT = (48, 3)
+ROD = 40
+
+
+def draw_pendulum_room(img):
+    """Static: a stone frame, the pivot and the pit (on the PAN background)."""
+    x0, y0, w, h = PAN_BOX
+    d = ImageDraw.Draw(img)
+    d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=rgba(P["void"]), outline=rgba(P["v"][3]))
+    for (x, y, sx, sy) in ((x0, y0, 1, 1), (x0 + w - 1, y0, -1, 1), (x0, y0 + h - 1, 1, -1), (x0 + w - 1, y0 + h - 1, -1, -1)):
+        for i in range(3):
+            put(img, x + sx * i, y, P["red"]); put(img, x, y + sy * i, P["red"])
+    for x in range(x0 + 1, x0 + w - 1):                       # ceiling beam
+        for y in range(y0 + 1, y0 + 4):
+            put(img, x, y, P["v"][1] if (x // 6) % 2 else P["v"][2])
+    ellipse_fill(img, x0 + PIVOT[0], y0 + PIVOT[1], 2, 2, P["bone"][0])
+    for y in range(y0 + 50, y0 + h - 1):                        # the pit
+        t = (y - y0 - 50) / 13
+        half = 40 - t * 6
+        for x in range(int(x0 + 48 - half), int(x0 + 48 + half) + 1):
+            put(img, x, y, P["v"][1] if dith(x, y, 0.5 - t * 0.4) else P["void"])
+    for x in range(x0 + 6, x0 + w - 6, 2):
+        put(img, x, y0 + 49, P["v"][3])
+    text_px(img, x0 + 3, y0 + 26, "L", rgba(P["bone"][0])); text_px(img, x0 + w - 8, y0 + 26, "R", rgba(P["bone"][0]))
+
+
+def pan_arc_frames():
+    """Pan Depth: how far the blade may swing, marked by two candles."""
+    frames = []
+    _, _, w, h = PAN_BOX
+    for i in range(8):
+        im = blank(w, h)
+        amax = 62 * (i / 7)
+        for a10 in range(int(-amax * 10), int(amax * 10) + 1, 40):
+            a = math.radians(a10 / 10)
+            put(im, PIVOT[0] + math.sin(a) * (ROD + 3), PIVOT[1] + math.cos(a) * (ROD + 3), P["v"][4])
+        for sgn in (-1, 1):
+            a = math.radians(sgn * amax)
+            candle(im, int(PIVOT[0] + math.sin(a) * (ROD + 5)), int(min(h - 8, PIVOT[1] + math.cos(a) * (ROD + 5))) - 5)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (PAN_BOX[0] * PX, PAN_BOX[1] * PX)
+
+
+def pan_shape_frames():
+    """Auto Pan: the shape scratched into the floor of the pit."""
+    frames = []
+    w, h = 34, 9
+    for m in range(5):
+        im = blank(w, h)
+        rnd = random.Random(5)
+        prev = None
+        for x in range(1, w - 1):
+            t = (x - 1) / (w - 3) * 2
+            if m == 0:
+                y = 4
+            elif m == 1:
+                y = 4 - 3.4 * math.sin(t * math.pi)
+            elif m == 2:
+                ph = t % 1
+                y = 4 - 3.4 * (4 * abs(ph - 0.5) - 1)
+            elif m == 3:
+                y = 1 if (t % 1) < 0.5 else 7
+            else:
+                y = 4 + (rnd.randrange(-3, 4) if x % 4 == 1 else 0) if prev is None or x % 4 == 1 else prev
+            y = int(round(y))
+            if prev is not None:
+                for yy in range(min(prev, y), max(prev, y) + 1):
+                    put(im, x, yy, P["red"] if m else P["v"][4])
+            put(im, x, y, P["red"] if m else P["v"][4])
+            prev = y
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((PAN_BOX[0] + 31) * PX, (PAN_BOX[1] + 53) * PX)
+
+
+def pan_blade_frames():
+    """Pan Phase: where the blade starts its swing (12 steps around the cycle)."""
+    frames = []
+    _, _, w, h = PAN_BOX
+    for i in range(12):
+        im = blank(w, h)
+        a = math.radians(55 * math.sin(2 * math.pi * i / 12))
+        for k in range(3, ROD - 3):
+            put(im, PIVOT[0] + math.sin(a) * k, PIVOT[1] + math.cos(a) * k, P["static"][2] if k % 3 else P["static"][1])
+        bx, by = PIVOT[0] + math.sin(a) * ROD, PIVOT[1] + math.cos(a) * ROD
+        # a crescent blade across the rod
+        for t in range(-9, 10):
+            cx_ = bx + math.cos(a) * t
+            cy_ = by - math.sin(a) * t
+            bow = 3.5 * (1 - (t / 9.5) ** 2)
+            for k in range(int(bow) + 1):
+                x = cx_ + math.sin(a) * k
+                y = cy_ + math.cos(a) * k
+                put(im, x, y, P["bone"][3] if k == int(bow) else P["static"][2])
+        put(im, bx + math.sin(a) * 4, by + math.cos(a) * 4 + 1, P["red"])
+        put(im, bx + math.sin(a) * 4, by + math.cos(a) * 4 + 2, P["red"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (PAN_BOX[0] * PX, PAN_BOX[1] * PX)
+
+
+def tally(im, x0, y0, n, col):
+    """Prisoner's tally marks: groups of four strokes crossed by a fifth."""
+    x = x0
+    while n > 0:
+        g = min(5, n)
+        for k in range(min(4, g)):
+            for y in range(6):
+                put(im, x + k * 2, y0 + y, col)
+        if g == 5:
+            for k in range(8):
+                put(im, x - 1 + k, y0 + 4 - k * 4 // 8, col)
+        x += 11
+        n -= g
+
+
+def pan_rate_frames():
+    """Pan Rate: scratches on the wall, more of them the faster it swings."""
+    frames = []
+    w, h = 30, 9
+    for i in range(8):
+        im = blank(w, h)
+        tally(im, 2, 1, 1 + i * 2, P["bone"][1])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((PAN_BOX[0] + 2) * PX, (PAN_BOX[1] + 6) * PX)
+
+
+def plate_sync_frames(names, origin):
+    frames = []
+    w, h = 32, 11
+    for i, nm in enumerate(names):
+        im = blank(w, h)
+        if i > 0:
+            d = ImageDraw.Draw(im)
+            d.rectangle([0, 0, w - 1, h - 1], fill=rgba(P["v"][0]), outline=rgba(P["bone"][2]))
+            text_px(im, (w - text_w(nm)) // 2, 2, nm, rgba(P["flame"]))
+        frames.append(scanlines(up(im, PX)))
+    return frames, origin
+
+# --- MAW: the mouth itself (compact; col 4, rows 3-4) ---------------------------
+MAW_BOX = (237, 88, 68, 58)
+MC = (34, 28)                      # centre of the mouth inside MAW_BOX
+LIP_R = 18
+
+
+def draw_maw_flesh(img):
+    """Static: a plate of wrinkled flesh with a hole in it (on the MAW background)."""
+    x0, y0, w, h = MAW_BOX
+    d = ImageDraw.Draw(img)
+    d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=rgba(P["void"]), outline=rgba(P["v"][3]))
+    for (x, y, sx, sy) in ((x0, y0, 1, 1), (x0 + w - 1, y0, -1, 1), (x0, y0 + h - 1, 1, -1), (x0 + w - 1, y0 + h - 1, -1, -1)):
+        for i in range(3):
+            put(img, x + sx * i, y, P["red"]); put(img, x, y + sy * i, P["red"])
+    cx, cy = x0 + MC[0], y0 + MC[1]
+    for y in range(y0 + 1, y0 + h - 1):
+        for x in range(x0 + 1, x0 + w - 1):
+            r = math.hypot(x - cx, (y - cy) * 1.1)
+            ang = math.atan2(y - cy, x - cx)
+            if r < 27:
+                wr = math.sin(ang * 14 + r * 0.5)            # wrinkles running into the hole
+                put(img, x, y, P["void"] if r < LIP_R else P["v"][3 + int(2 * (wr > 0.3)) + (1 if r < 22 else 0)])
+
+
+def maw_ring(im, r0, r1, col):
+    for y in range(im.height):
+        for x in range(im.width):
+            r = math.hypot(x - MC[0], (y - MC[1]) * 1.1)
+            if r0 <= r < r1:
+                put(im, x, y, col)
+
+
+def maw_lip_frames():
+    """Maw Tone (bipolar): the lips go dark and bruised to the left, raw and pale to the right."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for i in range(9):
+        t = (i - 4) / 4
+        if t < 0:
+            col = tuple(int(a + (b - a) * -t) for a, b in zip(P["v"][7], (40, 30, 70)))
+        else:
+            col = tuple(int(a + (b - a) * t) for a, b in zip(P["v"][7], P["bone"][2]))
+        im = blank(w, h)
+        maw_ring(im, LIP_R, LIP_R + 2.5, col)
+        maw_ring(im, LIP_R + 2.5, LIP_R + 3.2, tuple(c * 2 // 3 for c in col))
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_throat_frames():
+    """Maw Time: a longer time, a deeper throat (more turns of the spiral)."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for i in range(8):
+        turns = 1 + i * 0.6
+        im = blank(w, h)
+        for k in range(600):
+            t = k / 600
+            r = (LIP_R - 2) * (1 - t)
+            a = t * turns * 2 * math.pi
+            if dith(k, int(t * 16), 1 - t * 0.7):
+                put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / 1.1, P["v"][2 + int(3 * (1 - t))])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_glow_frames():
+    """Regen: a coal in the throat; held at the top it glows steady; past that it spills over the lips."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for i in range(8):
+        g = i / 7
+        im = blank(w, h)
+        rc = 2 + g * 8
+        for y in range(h):
+            for x in range(w):
+                r = math.hypot(x - MC[0], (y - MC[1]) * 1.1)
+                if r < rc and dith(x, y, 1 - r / (rc + 0.5)):
+                    put(im, x, y, P["flame"] if r < rc * 0.3 and g > 0.5 else (P["ember"] if r < rc * 0.6 else P["red"]))
+                if g > 0.8 and LIP_R + 3 < r < LIP_R + 3 + (g - 0.8) * 50 and dith(x, y, 0.35):
+                    put(im, x, y, P["red"])                  # blooming past the lips
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_teeth_frames():
+    """Dense: ring after ring of teeth, further down the throat."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    radii = [LIP_R - 0.5, 13.5, 10, 7]
+    for i in range(8):
+        im = blank(w, h)
+        rings = 1 + i // 2
+        for ri in range(rings):
+            r = radii[ri]
+            n = 14 - ri * 2
+            L = 3.2 - ri * 0.5
+            for k in range(n):
+                a = 2 * math.pi * (k + 0.5 * ri) / n
+                for s in range(int(L * 3)):
+                    rr = r - s / 3
+                    put(im, MC[0] + math.cos(a) * rr, MC[1] + math.sin(a) * rr / 1.1,
+                        P["bone"][3] if s < L * 2 else P["bone"][2])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_node_frames():
+    """Node: Clean nothing; Grit sparks on the lips; Fall drips; Rise motes floating up."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for m in range(4):
+        im = blank(w, h)
+        rnd = random.Random(m)
+        if m == 1:
+            for _ in range(18):
+                a = rnd.random() * 2 * math.pi
+                r = LIP_R + rnd.uniform(-1, 4)
+                put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / 1.1, P["flash"] if rnd.random() < 0.4 else P["ember"])
+        elif m == 2:
+            for _ in range(5):
+                x = MC[0] + rnd.randrange(-10, 11)
+                y0 = MC[1] + int(math.sqrt(max(0, (LIP_R + 2) ** 2 - (x - MC[0]) ** 2)) / 1.1)
+                for k in range(rnd.randrange(4, 11)):
+                    put(im, x, y0 + k, P["red"] if k < 3 else P["v"][6])
+        elif m == 3:
+            for _ in range(10):
+                x = MC[0] + rnd.randrange(-14, 15)
+                y = rnd.randrange(1, MC[1] - 12)
+                put(im, x, y, P["tear"][2] if rnd.random() < 0.3 else P["tear"][1])
+                put(im, x, y + 2, P["tear"][0])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_lfo_frames():
+    """Maw LFO (bipolar): left a ragged wandering ring, right a smooth ripple."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for i in range(9):
+        t = (i - 4) / 4
+        im = blank(w, h)
+        if t != 0:
+            rnd = random.Random(9)
+            jit = [rnd.uniform(-1, 1) for _ in range(24)]
+            for k in range(240):
+                a = 2 * math.pi * k / 240
+                if t < 0:
+                    j = jit[int(k / 10) % 24]
+                    r = LIP_R + 5 + abs(t) * 3.5 * j
+                else:
+                    r = LIP_R + 5 + t * 2.5 * math.sin(a * 9)
+                if k % 2 == 0:
+                    put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / 1.1, P["v"][8] if abs(t) > 0.5 else P["v"][6])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_freeze_frames():
+    frames = []
+    _, _, w, h = MAW_BOX
+    for i in range(2):
+        im = blank(w, h)
+        if i:
+            rnd = random.Random(4)
+            for y in range(h):
+                for x in range(w):
+                    r = math.hypot(x - MC[0], (y - MC[1]) * 1.1)
+                    if LIP_R - 1 < r < LIP_R + 5 and rnd.random() < 0.45:
+                        put(im, x, y, P["tear"][2] if rnd.random() < 0.4 else P["tear"][1])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def maw_sleep_frames():
+    """Engine: while the Crypt engine is on, the maw is stitched shut and sleeps."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for i in range(2):
+        im = blank(w, h)
+        if i == 0:
+            maw_ring(im, 0, LIP_R + 3, P["v"][2])
+            for x in range(MC[0] - LIP_R + 2, MC[0] + LIP_R - 1):
+                put(im, x, MC[1], P["v"][0])
+            for x in range(MC[0] - LIP_R + 5, MC[0] + LIP_R - 4, 4):
+                for k in range(-2, 3):
+                    put(im, x + (k if k > 0 else 0), MC[1] + k, P["bone"][1])
+            ImageDraw.Draw(im).rectangle([MC[0] - 19, h - 10, MC[0] + 19, h - 2], fill=rgba(P["void"]))
+            text_px(im, MC[0] - text_w("ASLEEP") // 2, h - 9, "ASLEEP", rgba(P["bone"][1]))
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
 # --- EYE omens (transparent; each strip draws only its own frames) ---------
 
 
@@ -1757,6 +2151,10 @@ def build(sdk, preview):
             column_rules(bg, len(tab["qlinkBoundsData"]))
             if name == "ECHO":
                 draw_corridor(bg)
+            elif name == "PAN":
+                draw_pendulum_room(bg)
+            elif name == "MAW":
+                draw_maw_flesh(bg)
         big = scanlines(up(bg, PX))
         bg_name = "bg_%s.png" % name.lower()
         save(big.convert("RGB"), bg_name)
@@ -1829,8 +2227,9 @@ SYNC_NAMES = ["FREE", "1/64", "1/32T", "1/32", "1/16T", "1/16", "1/8T", "1/16D",
               "1/2T", "1/4D", "1/2", "1/2D", "1/1", "2/1"]
 # Layers per page, bottom to top: (file, frame function, parameter it follows).
 PAGE_VIEWS = {"DRIVE": [("view_drive.png", drive_frames, "View Drive"), ("view_route.png", route_frames, "Route")],
-              "GHOSTS": [("ghost_faces.png", ghost_face_frames, "Double"),
-                         ("ghost_shimmer.png", ghost_shimmer_frames, "View Ghosts")],
+              "GHOSTS": [("ghost_faces_top.png", lambda: ghost_face_band(True), "View Ghosts"),
+                         ("ghost_faces_bottom.png", lambda: ghost_face_band(False), "View Ghosts"),
+                         ("ghost_shimmer.png", ghost_shimmer_frames, "Chorus")],
               "ECHO": [("echo_glow.png", echo_glow_frames, "Echo Tone"),
                        ("echo_figures.png", echo_figure_frames, "View Echo"),
                        ("echo_veil.png", echo_veil_frames, "Echo"),
@@ -1848,6 +2247,20 @@ PAGE_VIEWS = {"DRIVE": [("view_drive.png", drive_frames, "View Drive"), ("view_r
                         ("crypt_freeze.png", crypt_freeze_frames, "Freeze"),
                         ("crypt_veil.png", crypt_veil_frames, "Crypt"),
                         ("crypt_graph.png", crypt_graph_frames, "View Crypt")],
+              "PAN": [("pan_arc.png", pan_arc_frames, "Pan Depth"),
+                      ("pan_shape.png", pan_shape_frames, "Auto Pan"),
+                      ("pan_blade.png", pan_blade_frames, "Pan Phase"),
+                      ("pan_rate.png", pan_rate_frames, "Pan Rate"),
+                      ("pan_sync.png", lambda: plate_sync_frames(SYNC_NAMES, ((PAN_BOX[0] + 1) * PX, (PAN_BOX[1] + 5) * PX)), "Pan Sync")],
+              "MAW": [("maw_lips.png", maw_lip_frames, "Maw Tone"),
+                      ("maw_throat.png", maw_throat_frames, "Maw Time"),
+                      ("maw_glow.png", maw_glow_frames, "Regen"),
+                      ("maw_teeth.png", maw_teeth_frames, "Dense"),
+                      ("maw_node.png", maw_node_frames, "Node"),
+                      ("maw_lfo.png", maw_lfo_frames, "Maw LFO"),
+                      ("maw_freeze.png", maw_freeze_frames, "Freeze"),
+                      ("maw_sleep.png", maw_sleep_frames, "Engine"),
+                      ("maw_sync.png", lambda: plate_sync_frames(SYNC_NAMES, ((MAW_BOX[0] + 35) * PX, (MAW_BOX[1] + 46) * PX)), "Maw Sync")],
               "HAUNT": [("view_haunt.png", haunt_frames, "View Haunt"),
                         ("haunt_spread.png", haunt_spread_frames, "Spread"),
                         ("haunt_throw.png", haunt_throw_frames, "Throw"),
@@ -1880,12 +2293,15 @@ def write_previews(previews, params):
         demo = {"eye_wings": 0.55, "eye_wisp": 0.7, "eye_tears": 0.6, "eye_eyes": 0.8,
                 "meter eye in l": 0.62, "meter eye in r": 0.58, "meter eye out l": 0.74, "meter eye out r": 0.7,
                 "view_drive": 7 / 35, "view_route": 0.0, "view_ghosts": 13 / 24, 
-                "view_haunt": 9 / 29, "ghost_faces": 11 / 15, "ghost_shimmer": 10 / 15, "echo_figures": 9 / 23,
+                "view_haunt": 9 / 29, "ghost_faces_top": 30 / 39, "ghost_faces_bottom": 30 / 39, "ghost_shimmer": 5 / 7, "echo_figures": 9 / 23,
                 "echo_veil": 1.0, "echo_glow": 0.4, "echo_bulb": 0.4, "echo_clock": 5 / 11, "echo_sync": 10 / 17,
                 "echo_hush": 0.6, "crypt_room": 0.6, "crypt_drapes": 0.4, "crypt_waves": 4 / 7, "crypt_dark": 0.4,
                 "crypt_pit": 0.0, "crypt_candles": 1.0, "crypt_censer": 0.4, "crypt_freeze": 0.0, "crypt_veil": 1.0,
                 "crypt_graph": 12 / 31, "haunt_spread": 5 / 7, "haunt_throw": 0.0, "haunt_rate": 3 / 9,
-                "haunt_dest": 1.0, "haunt_eye": 1.0}
+                "haunt_dest": 1.0, "haunt_eye": 1.0,
+                "pan_arc": 6 / 7, "pan_shape": 0.25, "pan_blade": 2 / 11, "pan_rate": 3 / 7, "pan_sync": 0.0,
+                "maw_lips": 0.5, "maw_throat": 4 / 7, "maw_glow": 5 / 7, "maw_teeth": 5 / 7, "maw_node": 2 / 3,
+                "maw_lfo": 6 / 8, "maw_freeze": 0.0, "maw_sleep": 1.0, "maw_sync": 0.0}
         for L, pv in layers:
             if pv is None:
                 continue

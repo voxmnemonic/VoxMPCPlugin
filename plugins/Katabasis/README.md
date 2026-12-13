@@ -123,9 +123,11 @@ Each effect page has a small picture that redraws as you turn its knobs:
 | Page | Picture | Follows |
 |---|---|---|
 | DRIVE | A transfer curve and the waveform it makes, in the stage's colour (Velvet red, Rust orange, Wire blue, which throws sparks when pushed); beside it the route as a wiring diagram | the drive knob you touched last (12 steps each); Route |
-| GHOSTS | The hooded figures with small blue eyes. As Double rises more of them appear, their heads tip back and a fanged mouth tears open under each chin, wider and wider, drooling at the top ("ONE MOUTH" ... "THEY ARE ALL SINGING"). Blue breath drifts over them with Chorus | Double (16 steps); Chorus x Chr Depth |
+| GHOSTS | The hooded figures with small blue eyes. As Double rises more of them appear, their heads tip back and a fanged mouth tears open under each chin, wider and wider, drooling at the top ("ONE MOUTH" ... "THEY ARE ALL SINGING"). Detune makes them worse: eyes that burn, bloody teeth, small bloody tongues ("THEY ARE HUNGRY"). Blue breath drifts over them with Chorus | Double (10 steps) x Detune (4 steps); Chorus |
 | ECHO | A velvet hallway with a checker floor. Each repeat is a figure further down the hall, placed by the mode (single file, wall to wall, scattered, rising), with a count ("6 RETURNS"). The hall darkens as Echo goes down, the light on the floor turns from dying red to cold white with Echo Tone, the bulb swings with Wobble, a wall clock's pendulum lengthens with Echo Time (a brass plate shows the division when synced), and a figure at the front hushes you as Duck rises | Echo Mode x Feedback; Echo, Echo Tone, Wobble, Echo Time, Echo Sync, Duck |
 | CRYPT | "REVERB": a stone chamber, from a cell to a cathedral with Size, with rings of sound rising from the singer (more with Decay); velvet drapes soak it up with Damping, darkness and pale hands climb with Dark Tail, the floor opens with Abyss, a censer swings with Crypt Mod, two candles move apart with Crypt Width, frost and "FROZEN" with Freeze, and the chamber fades with less Crypt. Beside it, a "REVERB TAIL" envelope: the voice, the predelay gap, early reflections, the decay | every CRYPT knob; the envelope is Predelay x Decay |
+| PAN | A pendulum blade over a pit (compact). Pan Depth sets the arc between two candles, Pan Phase where the blade hangs, Auto Pan the shape scratched into the pit floor, Pan Rate the tally marks on the wall; a brass plate shows the division when synced | every PAN knob |
+| MAW | A mouth in a plate of flesh (compact). Dense adds rings of teeth down the throat, Regen lights a coal that spills over the lips past 75%, Maw Time deepens the throat spiral, Maw Tone bruises or pales the lips, Node adds sparks (Grit), drips (Fall) or rising motes (Rise), Maw LFO a ragged or rippling ring, Freeze frost; with Engine on Crypt it is stitched shut ("ASLEEP") | every MAW knob |
 | HAUNT | A figure and its wisps: still, orbiting, swarming, breathing or flickering; candles mark the Spread, a "RATE" trace speeds up with Haunt Rate, blue fire bursts out while Throw is on, a picture shows where Throw sends the voice, and an eye opens or is sewn shut with Eye | Haunt x Haunt Depth; Spread, Haunt Rate, Throw, Throw To, Eye |
 
 Most layers are picture strips bound straight to their knob; the combined ones use read-only parameters 60-64
@@ -150,7 +152,7 @@ read-only parameter (48 to 59). The audio thread measures levels; a worker threa
 too: the first build used `Meter` widgets, which showed only their peak-hold marks on Vox's Live III. The flame strips
 were seen moving on the device (2026-12-11).
 
-Skin memory: the images total about 1 MB on disk and about 190 MB once decoded (4 bytes a pixel), most of it the page
+Skin memory: the images total about 1 MB on disk and about 230 MB once decoded (4 bytes a pixel), most of it the page
 pictures. No strip is taller than 11,430 px (the knob strips; Open MPC warns that images over 16,384 px misdraw).
 
 Screen redraws cost the MPC's screen thread (Open MPC measured 25 to 55% of a core for one large strip at 15 fps).

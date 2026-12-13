@@ -464,7 +464,7 @@ private:
     {
         kb::ViewInputs in;
         in.drive[0] = get(kVelDrive) * 0.01f; in.drive[1] = get(kRustDrive) * 0.01f; in.drive[2] = get(kWireDrive) * 0.01f;
-        in.chorus = get(kChrMix) * 0.01f; in.chrDepth = get(kChrDepth) * 0.01f;
+        in.dbl = get(kDouble) * 0.01f; in.detune = get(kDetune) / 30.0f;
         in.echoMode = getInt(kEchoMode); in.feedback = get(kFeedback) / 95.0f;
         in.predelay = get(kPredelay) / 250.0f; in.decay = getNormalised(kDecay);
         in.hauntMode = getInt(kHauntMode); in.hauntDepth = get(kHauntDepth) * 0.01f;

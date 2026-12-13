@@ -190,3 +190,6 @@ Release loop (per version):
 - 2026-12-12: `plugins/Katabasis/docs/SUPPORT.md` added (support guide for 0.3.0 = PRs 1-5 combined). The combined
   merge conflicts only in CLAUDE.md, README.md, the preset list in Katabasis.cpp and docs/preview/all-pages.png; keep both
   sides (UI-round-3 presets are programs 8-17, Maw presets 18-20). Combined build: 0 errors, 0 warnings, host_sim PASS.
+- 2026-12-13: Katabasis UI round 4 (on the combined 0.3.0): GHOSTS Detune adds glowing eyes, bloody teeth and tongues
+  (View Ghosts = Double 10 x Detune 4, drawn as two half-height strips to keep 40 frames short); compact pictures on
+  PAN (pendulum) and MAW (a mouth), each layer bound to its knob. No parameter changes. Skin ~230 MB decoded.
