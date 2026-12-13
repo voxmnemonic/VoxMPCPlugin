@@ -19,6 +19,7 @@
 #include "dsp/noise.h"
 #include <cmath>
 #include <vector>
+#include <algorithm>
 #include <cstring>
 
 namespace kb {
@@ -27,6 +28,23 @@ using mpc::clamp;
 constexpr float kPi = 3.14159265358979f;
 
 inline float wrap01(float p) { return p - std::floor(p); }
+
+// Accurate, cheap sines (odd polynomial, error < 1e-5), for per-sample use where the
+// parabolic fastSin01 is too rough (panning laws, audible LFO shapes).
+inline float sinPoly(float x)   // x in [-pi/2, pi/2]
+{
+    const float x2 = x * x;
+    return x * (1.0f + x2 * (-1.0f / 6.0f + x2 * (1.0f / 120.0f + x2 * (-1.0f / 5040.0f + x2 * (1.0f / 362880.0f)))));
+}
+inline float sin2pi(float ph)   // sin(2*pi*ph), any ph
+{
+    float x = ph - std::floor(ph);          // [0,1)
+    if (x >= 0.5f) x -= 1.0f;               // [-0.5,0.5)
+    if (x > 0.25f) x = 0.5f - x;
+    else if (x < -0.25f) x = -0.5f - x;
+    return sinPoly(6.28318531f * x);
+}
+inline float cos2pi(float ph) { return sin2pi(ph + 0.25f); }
 
 // ---------------------------------------------------------------------------
 // TPT one-pole: lowpass and highpass outputs.
@@ -88,6 +106,29 @@ public:
         const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
         return ((c3 * f + c2) * f + c1) * f + x0;
     }
+    // Linear read (cheap; exact on whole-sample delays). d clamped to [1, max-1].
+    float linear(float d) const
+    {
+        d = clamp(d, 1.0f, (float)(max_ - 1));
+        const int i = (int)d;
+        const float f = d - (float)i;
+        const float x0 = buf_[(size_t)((w_ - i) & mask_)];
+        const float x1 = buf_[(size_t)((w_ - i - 1) & mask_)];
+        return x0 + f * (x1 - x0);
+    }
+    // Write n zeros (time passes in silence). Bounded work: used to wipe an idle
+    // effect a block at a time instead of clearing megabytes in one go.
+    void zeroAdvance(int n)
+    {
+        if (buf_.empty()) return;
+        const int size = mask_ + 1;
+        n = n < size ? n : size;
+        const int first = std::min(n, size - w_);
+        std::memset(buf_.data() + w_, 0, (size_t)first * sizeof(float));
+        if (n > first) std::memset(buf_.data(), 0, (size_t)(n - first) * sizeof(float));
+        w_ = (w_ + n) & mask_;
+    }
+    int size() const { return mask_ + 1; }
     int maxDelay() const { return max_; }
 private:
     std::vector<float> buf_;
@@ -241,5 +282,46 @@ inline void panGains(float p, float& gl, float& gr)
     gl = mpc::dsp::fastSin01(t + 0.25f);   // cos
     gr = mpc::dsp::fastSin01(t);           // sin
 }
+
+} // namespace kb
+
+namespace kb {
+
+// ---------------------------------------------------------------------------
+// Life: run / drain / flush / sleep for an effect with big delay lines, so it never
+// needs a reset (a multi-megabyte clear) on the audio thread when it comes back.
+//   Run    in use.
+//   Drain  not heard (its return is at 0): input muted, loops emptied fast; going
+//          back to Run is seamless because nothing was cleared.
+//   Flush  quiet (< -100 dB for 50 ms): lines wiped a block at a time (bounded work).
+//   Sleep  clean and not processed at all (no CPU).
+// E needs setDrain(bool), quietSamples(), clearSmall(), flush(n), flushLength().
+// ---------------------------------------------------------------------------
+struct Life
+{
+    enum State { kSleep, kRun, kDrain, kFlush };
+    State st = kSleep;
+    int flushed = 0;
+
+    template <class E>
+    void plan(E& e, bool wanted, int n, float sr, int flushRate = 1)
+    {
+        if (wanted)
+        {
+            if (st != kRun) { e.setDrain(false); st = kRun; }
+            return;
+        }
+        if (st == kRun) { e.setDrain(true); st = kDrain; }
+        if (st == kDrain && e.quietSamples() > (int)(0.05f * sr)) { e.clearSmall(); st = kFlush; flushed = 0; }
+        if (st == kFlush)
+        {
+            e.flush(n * flushRate);
+            flushed += n * flushRate;
+            if (flushed >= e.flushLength()) st = kSleep;
+        }
+    }
+    bool processing() const { return st == kRun || st == kDrain; }
+    void slept() { st = kSleep; flushed = 0; }   // after a full reset(): buffers are clean
+};
 
 } // namespace kb

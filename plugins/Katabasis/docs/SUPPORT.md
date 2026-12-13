@@ -1,4 +1,4 @@
-# Katabasis support guide (0.3.0; 0.4.0 and 0.5.0 changes in section 0)
+# Katabasis support guide (0.3.0; 0.4.0 to 0.5.1 changes in section 0)
 
 What Katabasis is made of, where each piece came from, how the code fits together, and what to check when
 something goes wrong. Written 2026-12-12 against the combined 0.3.0 code (PRs 1 to 5: the 0.1.0 plugin, the
@@ -10,7 +10,23 @@ catalog id `katabasis`, manufacturer VOXTECH, author Vox, MIT).
 
 ---
 
-## 0. What changed in 0.5.0 (2026-12-13)
+## 0. What changed in 0.5.1 (2026-12-13, polish and performance)
+
+- **No buffer clears in `process()`.** `kb::Life` (end of `kb_dsp.h`) runs Echo, Crypt, Maw and the hall through
+  Run -> Drain (input closed, loop gains low: `setDrain(true)`) -> Flush (after `quietSamples()` > 50 ms below
+  -100 dB: `clearSmall()`, then `flush(n)` = `Line::zeroAdvance` a block at a time) -> Sleep. Back to Run never
+  resets. `Katabasis::reset()` (prepare) is the only place big buffers are cleared.
+- Loop gains glide: `Fdn16` (gLoT_/gHiT_, 0.002 a sample) and `Maw` (gLineT_, 0.0005 a sample). A gain step on a
+  ringing tank comes out one line length later as a click.
+- Fades instead of switches: Abyss (`abyssSm_`, shifter wiped once silent), Maw Tone (fades out, swaps LP/HP, fades
+  in), Grit, Fall/Rise shifter, Echo feedback and input, Haunt depth (per sample), engine crossfade on a sine law.
+- Drive: a stage that is off skips the 4x path (10 ms crossfade, `osAmt_`); `alignDry()` keeps a 256-sample history
+  so the dry filters wake warm. Fuzz curves: FuzzA x/sqrt(1+x^2), FuzzB biased algebraic sigmoid (b = 0.12), both with
+  square-root antiderivatives.
+- `Fdn16`: even lines modulated (cubic), odd lines fixed (linear). `kb_pan.h` uses `sinPoly`.
+- Tests: `tools/soundcheck/pops.py <binary>` (about 20 switch scenarios); `harness.cpp` takes `KB_BLOCK=<n>`.
+
+## 0a. What changed in 0.5.0 (2026-12-13)
 
 - **Fuzz replaces Wire** (params 12-14 keep their ids `wire_*`, display names now Fuzz / Fuzz Tone / Fuzz Lvl; 88
   is Fuzz On). `shapes::FuzzA` (u/(1+|u|), F = |x| - log1p|x|) -> 5 kHz SVF low-pass -> `shapes::FuzzB` (tanh(x+0.12)
@@ -565,7 +581,9 @@ uses drawn switch segments; keep it that way.
 bytes. Restore the ones you didn't mean to change (`git checkout -- <files>`) before committing.
 
 **A new feature clicks when it switches on.** Effects that start from an idle delay line click; keep their lines running
-(like the doubler and chorus) or reset them only while silent (like Echo and Crypt).
+(like the doubler and chorus) or give them a `kb::Life` drain/flush/sleep cycle (like Echo and Crypt). Never clear a
+big buffer inside `process()`: a few MB of memset in one block is an audible pop on the MPC. A gain that multiplies a
+feedback loop must glide, not step.
 
 **Aliasing returned after editing a shaper.** Its antiderivative `F` must be continuous everywhere (check `F(0)` of
 piecewise or periodic curves), and a 2x->4x halfband stage must be one filter run over the whole 2x stream.

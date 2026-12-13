@@ -36,20 +36,21 @@ struct Rust
 };
 
 // Fuzz (0.5.0, replaces the Wire wavefolder): a two-stage silicon fuzz voiced for
-// vocals. Stage A is a soft algebraic clipper u/(1+|u|) (rounded, never brittle),
-// stage B a slightly biased tanh (a touch of even harmonics, like a mismatched pair).
-// Each is ADAA'd on its own; between them a low-pass smooths what A made.
+// vocals. Stage A is a soft algebraic clipper u/sqrt(1+u^2) (rounded, never brittle),
+// stage B the same curve slightly biased (a touch of even harmonics, like a
+// mismatched pair). Each is ADAA'd on its own; between them a low-pass smooths what
+// A made. (0.5.1: both curves have square-root antiderivatives; 0.5.0's log/exp
+// ones cost ~20x more per sample on the MPC's in-order cores.)
 struct FuzzA
 {
-    double f(double x) const { return x / (1.0 + std::fabs(x)); }
-    double F(double x) const { const double a = std::fabs(x); return a - std::log1p(a); }   // F(0) = 0, continuous
+    double f(double x) const { return x / std::sqrt(1.0 + x * x); }
+    double F(double x) const { return std::sqrt(1.0 + x * x) - 1.0; }   // F(0) = 0
 };
 struct FuzzB
 {
-    double b = 0.12, tb = std::tanh(0.12);
-    static double lncosh(double u) { const double a = std::fabs(u); return a + std::log1p(std::exp(-2.0 * a)) - 0.69314718055994531; }
-    double f(double x) const { return std::tanh(x + b) - tb; }
-    double F(double x) const { return lncosh(x + b) - tb * x; }
+    double b = 0.12, sb = 0.12 / std::sqrt(1.0 + 0.0144);
+    double f(double x) const { const double u = x + b; return u / std::sqrt(1.0 + u * u) - sb; }
+    double F(double x) const { const double u = x + b; return std::sqrt(1.0 + u * u) - sb * x; }
 };
 // The two stages as one curve, for the make-up gain estimate only.
 struct FuzzChain
@@ -80,6 +81,7 @@ public:
         gateAtk_ = 1.0f - std::exp(-1.0f / (0.0005f * sr_));
         gateRel_ = 1.0f - std::exp(-1.0f / (0.06f * sr_));
         smooth_ = 1.0f - std::exp(-1.0f / (0.02f * sr_));
+        osStep_ = 1.0f / (0.01f * sr_);
         duckStep_ = 1.0f / (0.008f * sr_);
         reset();
     }
@@ -95,6 +97,8 @@ public:
         for (int s = 0; s < 3; ++s) { wSm_[s] = wTarget_[s]; gSm_[s] = gTarget_[s]; mkSm_[s] = mkTarget_[s]; }
         mixSm_ = mixTarget_;
         route_ = set_.route; duck_ = 1.0f;
+        osAmt_ = (mixTarget_ > 0.0f && (wTarget_[0] + wTarget_[1] + wTarget_[2]) > 0.0f) ? 1.0f : 0.0f;
+        osIdle_ = dryIdle_ = false;   // states were just cleared
     }
 
     // Per block: targets and coefficients from the settings.
@@ -111,9 +115,10 @@ public:
         // (measured through the stage's own curve, 32 points) is brought back to
         // the input's RMS, so turning a drive up changes the tone, not the level.
         // Fuzz is driven after a 150 Hz high-pass, which takes some energy out first.
-        mkTarget_[0] = makeup(vel_[0].shape, 0.25 * gTarget_[0], 0.3);
-        mkTarget_[1] = makeup(rust_[0].shape, 0.25 * gTarget_[1], 0.3);
-        mkTarget_[2] = makeup(shapes::FuzzChain(), 0.2 * gTarget_[2], 0.3);
+        // (Recomputed only when a drive amount moved: it costs 32 curve evaluations.)
+        if (gTarget_[0] != mkG_[0]) { mkTarget_[0] = makeup(vel_[0].shape, 0.25 * gTarget_[0], 0.3); mkG_[0] = gTarget_[0]; }
+        if (gTarget_[1] != mkG_[1]) { mkTarget_[1] = makeup(rust_[0].shape, 0.25 * gTarget_[1], 0.3); mkG_[1] = gTarget_[1]; }
+        if (gTarget_[2] != mkG_[2]) { mkTarget_[2] = makeup(shapes::FuzzChain(), 0.2 * gTarget_[2], 0.3); mkG_[2] = gTarget_[2]; }
         for (int ch = 0; ch < 2; ++ch)
         {
             // Velvet: tilt tone, a lowpass sweeping 1.5k..16k.
@@ -149,6 +154,15 @@ public:
         const float wet = mixSm_ * duck_;
         const bool active = wet > 1e-5f && (wSm_[0] + wSm_[1] + wSm_[2]) > 1e-5f;
 
+        // With the whole drive off (Unsummoned, Drive Mix 0 or every stage off) the 4x
+        // domain is skipped. Going in or out crossfades the direct and oversampled paths
+        // over 10 ms, so the few samples of filter delay never step.
+        const bool wanted = active || (mixTarget_ > 0.0f && (wTarget_[0] + wTarget_[1] + wTarget_[2]) > 0.0f);
+        if (wanted) osAmt_ = std::min(1.0f, osAmt_ + osStep_);
+        else        osAmt_ = std::max(0.0f, osAmt_ - osStep_);
+        if (osAmt_ <= 0.0f) { osIdle_ = true; return; }
+        if (osIdle_) { os_[0].reset(); os_[1].reset(); osIdle_ = false; }
+
         float* io[2] = {&l, &r};
         for (int ch = 0; ch < 2; ++ch)
         {
@@ -161,17 +175,36 @@ public:
             os_[ch].up(x, u);
             if (active)
                 for (int k = 0; k < 4; ++k) u[k] += (chain(ch, u[k]) - u[k]) * wet;
-            *io[ch] = os_[ch].down(u);
+            const float y = os_[ch].down(u);
+            *io[ch] = osAmt_ >= 1.0f ? y : x + osAmt_ * (y - x);
         }
     }
 
     // The same up/down filters with nothing in between: the dry signal the global
     // Mix blends against, so dry and wet line up to the sample and never comb.
-    void alignDry(float& l, float& r)
+    // needed: false when the global Mix is fully wet (the dry is not heard), so the
+    // dry filters can rest; they restart clean when Mix comes back down.
+    void alignDry(float& l, float& r, bool needed)
     {
         float u[4];
-        dryOs_[0].up(l, u); l = dryOs_[0].down(u);
-        dryOs_[1].up(r, u); r = dryOs_[1].down(u);
+        if (!needed || osAmt_ <= 0.0f)
+        {   // voice is direct too (or no dry heard): raw dry lines up. Keep a short
+            // history so the filters wake warm (a cold start ticks when Mix leaves 100 %).
+            hist_[0][histPos_] = l; hist_[1][histPos_] = r; histPos_ = (histPos_ + 1) & (kHist - 1);
+            dryIdle_ = true; return;
+        }
+        if (dryIdle_)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                dryOs_[ch].reset();
+                for (int k = 0; k < kHist; ++k) { dryOs_[ch].up(hist_[ch][(histPos_ + k) & (kHist - 1)], u); dryOs_[ch].down(u); }
+            }
+            dryIdle_ = false;
+        }
+        dryOs_[0].up(l, u); const float yl = dryOs_[0].down(u);
+        dryOs_[1].up(r, u); const float yr = dryOs_[1].down(u);
+        l += osAmt_ * (yl - l); r += osAmt_ * (yr - r);
     }
 
 private:
@@ -255,6 +288,11 @@ private:
     float wTarget_[3] = {0, 0, 0}, wSm_[3] = {0, 0, 0};
     float mixTarget_ = 0.0f, mixSm_ = 0.0f, smooth_ = 0.001f, duck_ = 1.0f, duckStep_ = 0.003f;
     int route_ = 0;
+    float osAmt_ = 0.0f, osStep_ = 0.002f, mkG_[3] = {-1.0f, -1.0f, -1.0f};
+    bool osIdle_ = true, dryIdle_ = true;
+    static constexpr int kHist = 256;
+    float hist_[2][kHist] = {};
+    int histPos_ = 0;
     Oversampler4x os_[2], dryOs_[2];
     OnePole toneLp_[2][3], preHp_[2][3], dc_[2][3];
     Svf band_[2];
