@@ -1,4 +1,4 @@
-# Katabasis support guide (0.3.0)
+# Katabasis support guide (0.3.0; 0.4.0 changes in section 0)
 
 What Katabasis is made of, where each piece came from, how the code fits together, and what to check when
 something goes wrong. Written 2026-12-12 against the combined 0.3.0 code (PRs 1 to 5: the 0.1.0 plugin, the
@@ -9,6 +9,29 @@ Katabasis is a stereo-in, stereo-out **vocal performance effect** (VST2 for MPC 
 catalog id `katabasis`, manufacturer VOXTECH, author Vox, MIT).
 
 ---
+
+## 0. What changed in 0.4.0 (UI round 5, 2026-12-13)
+
+- **Summoned / Unsummoned**: params 81-86 (Drive On, Ghosts On, Echo On, Crypt On, Haunt On, Pan On, bool, default
+  on). Drive: Drive Mix target 0. Ghosts: the doubler/chorus targets 0. Echo and Crypt: send and return scaled by a
+  smoothed gain (`sm_.echoOn`, `sm_.cryptOn`); once faded the section stops and starts clean when summoned again.
+  Haunt: depth eased per block (`hauntOnSm_`). Pan: depth 0 (AutoPan smooths it). All ~15-20 ms, no clicks
+  (checked offline: the sharpest edge within 30 ms of a switch is no sharper than the steady sound).
+- **Drive stage switches**: params 87-89 (Velvet On, Rust On, Wire On). `DriveSettings::on[s]` fades only the stage
+  weight and keeps its curve: zeroing the drive instead jumped Wire's fold shape and clicked.
+- **Crypt behind the Maw**: `hall_`, a second `kb::Crypt` fed by the Maw's output at Dark Tail x 0.6, mixed back at
+  0.7, using the same Crypt settings. So Dark Tail, Decay, Abyss, Size, Damping and Crypt Mod shape the Maw too.
+- **Engine default is Maw** (was Crypt). Programs 1-17 set Engine = Crypt explicitly, so they sound as before.
+- **Pages**: the MAW tab is gone; CRYPT holds Dense, Regen, Maw Time, Maw Sync / Maw Tone, Node, Time Move, Abyss /
+  Maw LFO, LFO Rate, Dark Tail, Decay / Crypt (mix), plus Engine and Freeze buttons. Size, Predelay, Damping, Crypt Mod
+  and Crypt Width are no longer on a page. View Crypt (63) is still computed but no picture uses it.
+- **Skin buttons** (`page_chips()` in `make_skin.py`): Button-only copies of gen_ui's toggle component (same actions,
+  `buttonId` 1), with baked on/off images, no focus, placed last on each page: SUMMONED at the top right of every
+  effect page, six switches on EYE, ON/OFF beside each drive knob, Engine/Freeze on CRYPT. A 2-frame `veil_<page>.png`
+  strip on each On param darkens the page picture when unsummoned. Not yet tried on the device.
+- **HAUNT** has three lines of explanation baked into the background and a caption per mode in the scene
+  (`HAUNT_LEGEND`, `HAUNT_SAYS`; drawn at 2x2-pixel text with `fine_text()`).
+- **Programs 21-30**: ten heavily distorted Maw voices (Furnace Mouth ... Hellmouth), within ~1 dB of dry offline.
 
 ## 1. The short version
 
@@ -406,13 +429,15 @@ and is joined in the destructor.
 | 78 | maw_lfo | Maw LFO | -100 (random)..+100 (sine) (20) |
 | 79 | maw_lfo_rate | LFO Rate | 0.02..10 Hz, log (0.3) |
 | 80 | maw_move | Time Move | Blend, Glide, Jump (Blend) |
+| 81-86 | drive_on, ghosts_on, echo_on, crypt_on, haunt_on, pan_on | Drive On ... Pan On | bool (on): Summoned |
+| 87-89 | vel_on, rust_on, wire_on | Velvet On, Rust On, Wire On | bool (on): drive stage switches |
 
-All 81 are automatable (since PR 5; see troubleshooting). The read-only ones (48-65) are only ever written by the
+Engine (71) defaults to Maw since 0.4.0. All 90 are automatable (since PR 5; see troubleshooting). The read-only ones (48-65) are only ever written by the
 plugin. The numbers in the `enum P` at the top of `Katabasis.cpp` must match this order; new parameters go at the end.
 
 ### 4.4 Skin, TUI and view params
 
-- `ui.json` lists the 8 pages (EYE, DRIVE, GHOSTS, ECHO, CRYPT, MAW, HAUNT, PAN) and their controls in columns of
+- `ui.json` lists the 7 pages (EYE, DRIVE, GHOSTS, ECHO, CRYPT, HAUNT, PAN; MAW merged into CRYPT in 0.4.0) and their controls in columns of
   four; each column maps to a Q-Link column.
 - The SDK's `gen_ui.py` turns it into a base `TUI.json` + `Q-Links.json`; `tools/make_skin.py` then restyles every
   page (velvet curtains, pixel knobs, switch segments with captions baked into the art because labels on top of
@@ -448,6 +473,7 @@ Built in `addPrograms()` in `Katabasis.cpp`: each starts from every parameter's 
 | 12-14 | Machine Prayer, Rust Belt PA, Static Liturgy | industrial |
 | 15-17 | Drowned Cathedral, Below The Choir, Endless Night | ambient, reverb-heavy |
 | 18-20 | Hungry Dark, Gutter Bloom, Falling Choir | MAW engine (0.3.0) |
+| 21-30 | Furnace Mouth, Bone Saw, Throat Of Nails, Siren Of Rust, Grave Choir Fuzz, Meat Hook PA, Sermon In Static, Blackened Wail, Iron Lung, Hellmouth | heavy distortion on the Maw (0.4.0) |
 
 Presets 8-20 were voiced by measurement offline (within ~2 dB of the dry level, peaks under -2 dBFS), not by ear on
 the MPC: tweak and re-save there. Program order is not part of a saved project's identity, but keep it stable anyway.

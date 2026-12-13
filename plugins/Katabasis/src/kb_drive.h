@@ -69,6 +69,7 @@ struct DriveSettings
     int   route = 0;          // 0 series, 1 parallel, 2 split
     float mix = 0.5f;         // 0..1
     float drive[3] = {0, 0, 0}, tone[3] = {0.5f, 0.5f, 0.5f}, level[3] = {1, 1, 1};
+    bool  on[3] = {true, true, true};   // 0.4.0 stage switches: fade the stage's weight only, keep its curve
 };
 
 class Drive
@@ -107,7 +108,7 @@ public:
         {
             const float dr = clamp(d.drive[s], 0.0f, 1.0f);
             gTarget_[s] = 1.0f + dr * dr * (s == 1 ? 60.0f : s == 0 ? 30.0f : 18.0f);   // Wire tops out lower: more folds only add fizz
-            wTarget_[s] = clamp(dr * 6.0f, 0.0f, 1.0f);
+            wTarget_[s] = d.on[s] ? clamp(dr * 6.0f, 0.0f, 1.0f) : 0.0f;
         }
         const double wm = 0.5 * clamp(d.drive[2], 0.0f, 1.0f);
         for (int ch = 0; ch < 2; ++ch) wire_[ch].shape.m = wm;

@@ -147,6 +147,13 @@ Release loop (per version):
   so keep cheap ones running.
 - A feedback loop that must hold (Freeze, gain 1) needs whole-sample, unmodulated delay lengths: a cubic read at a
   fractional delay is a gentle low-pass and dulls the loop ~6 dB a minute (Katabasis Maw, 2026-12-12).
+- On/off buttons outside the gen_ui grid (Katabasis 0.4.0, `page_chips()` in make_skin.py): copy gen_ui's `toggle`
+  local component, keep only its Button (`buttonId` 1, bounds = the baked image size), instance it with
+  `acceptsHWFocus` "No" and append it after the controls so it is on top. Untested on the device as of 2026-12-13.
+- A bool that zeroes a DSP setting to bypass can click if that setting also shapes a curve (Wire's fold): fade a
+  separate weight instead.
+- make_skin.py output: compare PNGs per channel (`ImageChops.difference(...).getbbox()` on RGBA looks at alpha only)
+  before restoring "unchanged" ones.
 - Velvet Static (voxmnemonic/velvet-static) is GPL-3.0: reuse its colours and ideas, never its code or bitmaps, in this MIT repo.
 
 ## Status log
@@ -193,3 +200,8 @@ Release loop (per version):
 - 2026-12-13: Katabasis UI round 4 (on the combined 0.3.0): GHOSTS Detune adds glowing eyes, bloody teeth and tongues
   (View Ghosts = Double 10 x Detune 4, drawn as two half-height strips to keep 40 frames short); compact pictures on
   PAN (pendulum) and MAW (a mouth), each layer bound to its knob. No parameter changes. Skin ~230 MB decoded.
+- 2026-12-13: Katabasis 0.4.0 (UI round 5, Vox's asks): CRYPT and MAW on one CRYPT page (Maw first; Engine now
+  defaults to Maw, programs 1-17 set Crypt), a second Crypt behind the Maw fed at Dark Tail, the Magic Maker over the
+  Maw as the page picture; Summoned/Unsummoned (params 81-86) on every page and as six switches on EYE; drive stage
+  ON/OFF (87-89); HAUNT explained in text; 10 heavy presets (21-30). 0 errors, 0 warnings, host_sim PASS.
+  Skin ~215 MB decoded. Not yet on the device.

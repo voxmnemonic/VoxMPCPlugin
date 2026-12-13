@@ -64,10 +64,9 @@ FOOTERS = {   # original lines, one per page
     "DRIVE": "DISTORTION IS A CONFESSION.",
     "GHOSTS": "YOU WERE NEVER SINGING ALONE.",
     "ECHO": "EVERY WORD COMES BACK CHANGED.",
-    "CRYPT": "THE ROOM GOES DOWN FURTHER THAN THE STAIRS.",
+    "CRYPT": "THE MAGIC MAKER FEEDS IT WHAT YOU SING.",
     "HAUNT": "IT MOVES WHEN YOU ARE NOT LOOKING.",
     "PAN": "THE VOICE WILL NOT STAY WHERE YOU LEFT IT.",
-    "MAW": "IT DOES NOT ECHO. IT ANSWERS.",
 }
 SEG_CAPTIONS = {"Route": ["SER", "PAR", "SPLIT"], "Echo Mode": ["STR", "PING", "SCAT", "RISE"],
                 "Throw To": ["ECHO", "CRYPT", "BOTH"], "Engine": ["CRYPT", "MAW"],
@@ -640,7 +639,9 @@ def haunt_frames():
             hooded(im, cx, 18, 0.55, 3 if m else 1)
             for pt in front:
                 wisp(*pt)
-            frames.append(finish(im))
+            big = finish(im)
+            fine_text(big, 12, 42, HAUNT_SAYS[m], P["bone"][2] if m else P["bone"][1])
+            frames.append(big)
     return frames, (716, 236)
 
 # --- shared helpers for layered pictures ------------------------------------
@@ -1636,24 +1637,25 @@ def plate_sync_frames(names, origin):
         frames.append(scanlines(up(im, PX)))
     return frames, origin
 
-# --- MAW: the mouth itself (compact; col 4, rows 3-4) ---------------------------
-MAW_BOX = (237, 88, 68, 58)
-MC = (34, 28)                      # centre of the mouth inside MAW_BOX
+# --- CRYPT (0.4.0, Crypt and Maw on one page): the Magic Maker over the Maw ------
+# Column 4 below the Crypt fader and the Engine/Freeze chips. The mouth is a pit in the
+# floor (seen at an angle: MA squashes it), the Magic Maker stands at its far edge.
+CB = (237, 53, 70, 96)             # the whole picture: low-res x, y, w, h
+MAW_BOX = (238, 89, 68, 58)
+MC = (34, 30)                      # centre of the mouth inside MAW_BOX
 LIP_R = 18
+MA = 1.6                           # vertical squash of the pit
+MM_CX, MM_TOP, MM_S = CB[0] + 35, 57, 0.62   # the Magic Maker: centre, top, scale
+MM_EYE_Y = MM_TOP + int(21 * MM_S)
 
 
 def draw_maw_flesh(img):
-    """Static: a plate of wrinkled flesh with a hole in it (on the MAW background)."""
+    """Static: wrinkled flesh around a hole in the floor."""
     x0, y0, w, h = MAW_BOX
-    d = ImageDraw.Draw(img)
-    d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=rgba(P["void"]), outline=rgba(P["v"][3]))
-    for (x, y, sx, sy) in ((x0, y0, 1, 1), (x0 + w - 1, y0, -1, 1), (x0, y0 + h - 1, 1, -1), (x0 + w - 1, y0 + h - 1, -1, -1)):
-        for i in range(3):
-            put(img, x + sx * i, y, P["red"]); put(img, x, y + sy * i, P["red"])
     cx, cy = x0 + MC[0], y0 + MC[1]
     for y in range(y0 + 1, y0 + h - 1):
         for x in range(x0 + 1, x0 + w - 1):
-            r = math.hypot(x - cx, (y - cy) * 1.1)
+            r = math.hypot(x - cx, (y - cy) * MA)
             ang = math.atan2(y - cy, x - cx)
             if r < 27:
                 wr = math.sin(ang * 14 + r * 0.5)            # wrinkles running into the hole
@@ -1663,7 +1665,7 @@ def draw_maw_flesh(img):
 def maw_ring(im, r0, r1, col):
     for y in range(im.height):
         for x in range(im.width):
-            r = math.hypot(x - MC[0], (y - MC[1]) * 1.1)
+            r = math.hypot(x - MC[0], (y - MC[1]) * MA)
             if r0 <= r < r1:
                 put(im, x, y, col)
 
@@ -1697,7 +1699,7 @@ def maw_throat_frames():
             r = (LIP_R - 2) * (1 - t)
             a = t * turns * 2 * math.pi
             if dith(k, int(t * 16), 1 - t * 0.7):
-                put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / 1.1, P["v"][2 + int(3 * (1 - t))])
+                put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / MA, P["v"][2 + int(3 * (1 - t))])
         frames.append(scanlines(up(im, PX)))
     return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
 
@@ -1712,7 +1714,7 @@ def maw_glow_frames():
         rc = 2 + g * 8
         for y in range(h):
             for x in range(w):
-                r = math.hypot(x - MC[0], (y - MC[1]) * 1.1)
+                r = math.hypot(x - MC[0], (y - MC[1]) * MA)
                 if r < rc and dith(x, y, 1 - r / (rc + 0.5)):
                     put(im, x, y, P["flame"] if r < rc * 0.3 and g > 0.5 else (P["ember"] if r < rc * 0.6 else P["red"]))
                 if g > 0.8 and LIP_R + 3 < r < LIP_R + 3 + (g - 0.8) * 50 and dith(x, y, 0.35):
@@ -1737,7 +1739,7 @@ def maw_teeth_frames():
                 a = 2 * math.pi * (k + 0.5 * ri) / n
                 for s in range(int(L * 3)):
                     rr = r - s / 3
-                    put(im, MC[0] + math.cos(a) * rr, MC[1] + math.sin(a) * rr / 1.1,
+                    put(im, MC[0] + math.cos(a) * rr, MC[1] + math.sin(a) * rr / MA,
                         P["bone"][3] if s < L * 2 else P["bone"][2])
         frames.append(scanlines(up(im, PX)))
     return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
@@ -1754,11 +1756,11 @@ def maw_node_frames():
             for _ in range(18):
                 a = rnd.random() * 2 * math.pi
                 r = LIP_R + rnd.uniform(-1, 4)
-                put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / 1.1, P["flash"] if rnd.random() < 0.4 else P["ember"])
+                put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / MA, P["flash"] if rnd.random() < 0.4 else P["ember"])
         elif m == 2:
             for _ in range(5):
                 x = MC[0] + rnd.randrange(-10, 11)
-                y0 = MC[1] + int(math.sqrt(max(0, (LIP_R + 2) ** 2 - (x - MC[0]) ** 2)) / 1.1)
+                y0 = MC[1] + int(math.sqrt(max(0, (LIP_R + 2) ** 2 - (x - MC[0]) ** 2)) / MA)
                 for k in range(rnd.randrange(4, 11)):
                     put(im, x, y0 + k, P["red"] if k < 3 else P["v"][6])
         elif m == 3:
@@ -1789,7 +1791,7 @@ def maw_lfo_frames():
                 else:
                     r = LIP_R + 5 + t * 2.5 * math.sin(a * 9)
                 if k % 2 == 0:
-                    put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / 1.1, P["v"][8] if abs(t) > 0.5 else P["v"][6])
+                    put(im, MC[0] + math.cos(a) * r, MC[1] + math.sin(a) * r / MA, P["v"][8] if abs(t) > 0.5 else P["v"][6])
         frames.append(scanlines(up(im, PX)))
     return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
 
@@ -1803,7 +1805,7 @@ def maw_freeze_frames():
             rnd = random.Random(4)
             for y in range(h):
                 for x in range(w):
-                    r = math.hypot(x - MC[0], (y - MC[1]) * 1.1)
+                    r = math.hypot(x - MC[0], (y - MC[1]) * MA)
                     if LIP_R - 1 < r < LIP_R + 5 and rnd.random() < 0.45:
                         put(im, x, y, P["tear"][2] if rnd.random() < 0.4 else P["tear"][1])
         frames.append(scanlines(up(im, PX)))
@@ -1827,6 +1829,296 @@ def maw_sleep_frames():
             text_px(im, MC[0] - text_w("ASLEEP") // 2, h - 9, "ASLEEP", rgba(P["bone"][1]))
         frames.append(scanlines(up(im, PX)))
     return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def robe_half(y, cx=None, top=None, s=None):
+    """Half-width of the Magic Maker's cowl/robe on row y (None outside him)."""
+    top = MM_TOP if top is None else top
+    s = MM_S if s is None else s
+    hgt = int(70 * s)
+    if not top <= y < top + hgt:
+        return None
+    t = (y - top) / hgt
+    return max(1, int((7 + 16 * t ** 0.8) * s)) if y > top + 6 * s else max(1, int((3 + (y - top)) * s) + 1)
+
+
+def magic_maker(img, cx=None, top=None, s=None):
+    """The Magic Maker, the EYE page's hooded figure, drawn small: cowl, void face, eye slits."""
+    cx = MM_CX if cx is None else cx
+    top = MM_TOP if top is None else top
+    s = MM_S if s is None else s
+    for y in range(top, top + int(70 * s)):
+        half = robe_half(y, cx, top, s)
+        t = (y - top) / (70 * s)
+        for x in range(cx - half, cx + half + 1):
+            edge = abs(x - cx) / max(1, half)
+            fold = math.sin((x - cx) * 1.4) * 0.5 + 0.5
+            shade = 2 + int(4 * (1 - edge) * fold) + (2 if edge > 0.85 else 0) - (1 if t > 0.85 else 0)
+            put(img, x, y, P["v"][max(0, min(9, shade))])
+    fy = top + int(21 * s)
+    for y in range(top + int(10 * s), top + int(32 * s)):
+        half = int((6 - abs(y - fy) / 3) * s + 0.5)
+        for x in range(cx - half, cx + half + 1):
+            put(img, x, y, P["void"])
+    for ex in (cx - 3, cx + 2):
+        put(img, ex, fy, P["v"][4]); put(img, ex + 1, fy, P["v"][4])
+
+
+def draw_crypt_scene(img):
+    """Static part of the CRYPT picture: plate, crypt wall, the Magic Maker, the pit."""
+    x0, y0, w, h = CB
+    d = ImageDraw.Draw(img)
+    d.rectangle([x0, y0, x0 + w - 1, y0 + h - 1], fill=rgba(P["void"]), outline=rgba(P["v"][3]))
+    for yy in range(y0 + 1, y0 + 46):                 # the crypt wall: dark bricks
+        for xx in range(x0 + 1, x0 + w - 1):
+            row = (yy - y0) // 4
+            if (yy - y0) % 4 == 0 or (xx - x0 + (row % 2) * 4) % 8 == 0:
+                put(img, xx, yy, P["static"][0])
+            elif dith(xx, yy, 0.15):
+                put(img, xx, yy, P["v"][1])
+    for i in range(30):                                # an arch behind him
+        half = int(16 * math.sqrt(max(0.0, 1 - ((29 - i) / 29) ** 2)))
+        d.line([(MM_CX - half, y0 + 4 + i), (MM_CX + half, y0 + 4 + i)], fill=rgba(P["void"]))
+    d.rectangle([MM_CX - 16, y0 + 34, MM_CX + 16, y0 + 46], fill=rgba(P["void"]))
+    for yy in range(y0 + 46, y0 + h - 1):             # floor
+        for xx in range(x0 + 1, x0 + w - 1):
+            put(img, xx, yy, P["v"][1] if dith(xx, yy, 0.5 + 0.4 * (yy - y0 - 46) / 50) else P["void"])
+    for yy in range(MM_TOP - 3, MM_TOP + int(70 * MM_S)):      # a red backlight around him
+        for xx in range(MM_CX - 22, MM_CX + 23):
+            half = robe_half(yy) if yy >= MM_TOP else None
+            dd = abs(xx - MM_CX) - (half if half is not None else 0)
+            if half is None:
+                dd = math.hypot(xx - MM_CX, yy - MM_TOP)
+            if 0 < dd < 5 and dith(xx, yy, 0.9 - dd * 0.17):
+                put(img, xx, yy, P["v"][4] if dd < 2 else P["v"][2])
+    magic_maker(img)
+    draw_maw_flesh(img)
+    for (x, y, sx, sy) in ((x0, y0, 1, 1), (x0 + w - 1, y0, -1, 1), (x0, y0 + h - 1, 1, -1), (x0 + w - 1, y0 + h - 1, -1, -1)):
+        for i in range(3):
+            put(img, x + sx * i, y, P["red"]); put(img, x, y + sy * i, P["red"])
+
+
+def mm_shadow_frames():
+    """Dark Tail: smoke spreads from behind the Magic Maker; deep in it, eyes."""
+    frames = []
+    w, h = CB[2] - 2, 46
+    ox, oy = CB[0] + 1, CB[1] + 1
+    rnd = random.Random(31)
+    ragged = [rnd.uniform(-3, 3) for _ in range(w)]
+    for i in range(8):
+        t = i / 7
+        im = blank(w, h)
+        rs = random.Random(5)
+        if t > 0:
+            for y in range(h):
+                gy = oy + y
+                half = robe_half(gy)
+                if half is None:
+                    continue
+                reach = half + 1 + t * 26 * min(1.0, (gy - MM_TOP) / 12.0)
+                for x in range(w):
+                    gx = ox + x
+                    dx = abs(gx - MM_CX)
+                    if dx <= half:
+                        continue
+                    edge = reach + ragged[x] * t
+                    if dx < edge:
+                        f = 1 - (dx - half) / max(1.0, edge - half)
+                        if dith(x, y, 0.35 + 0.6 * f):
+                            put(im, x, y, P["v"][2] if f > 0.5 else P["v"][1])
+                        elif t > 0.5 and rs.random() < 0.03 * t:
+                            put(im, x, y, P["v"][5])
+            if t > 0.6:                                 # things watching from the smoke
+                for (ex, ey) in ((10, 26), (55, 22), (6, 37), (60, 34))[:1 + int((t - 0.6) * 9)]:
+                    put(im, ex, ey, P["red"]); put(im, ex + 2, ey, P["red"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (ox * PX, oy * PX)
+
+
+def mm_eye_frames():
+    """Regen: the Magic Maker's eyes, embers at first, burning white past the top."""
+    frames = []
+    w, h = 16, 9
+    cx, cy = 8, 4
+    for i in range(8):
+        g = i / 7
+        im = blank(w, h)
+        for ex in (cx - 3, cx + 2):
+            if g > 0.25:
+                r = 1 + g * 3
+                for dy in range(-3, 4):
+                    for dx in range(-4, 5):
+                        dd = abs(dy) + abs(dx) / 2
+                        if 0 < dd <= r and dith(ex + dx, cy + dy, 0.7 * (1 - dd / (r + 1))):
+                            put(im, ex + dx, cy + dy, P["red"])
+            core = P["v"][6] if g < 0.15 else P["red"] if g < 0.5 else P["ember"] if g < 0.85 else P["flame"]
+            put(im, ex, cy, core); put(im, ex + 1, cy, core)
+            if g > 0.9:
+                put(im, ex, cy, P["flash"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((MM_CX - cx) * PX, (MM_EYE_Y - cy) * PX)
+
+
+def mm_tear_frames():
+    """Decay: his tears run longer the longer the tail rings."""
+    frames = []
+    w, h = 12, 34
+    cx = 6
+    for i in range(8):
+        t = i / 7
+        im = blank(w, h)
+        length = int(2 + t * (h - 4))
+        for ex in (cx - 3, cx + 3):
+            for y in range(1, 1 + length):
+                col = P["tear"][2] if y < 3 else (P["tear"][1] if y < length * 0.7 else P["tear"][0])
+                put(im, ex, y, col)
+                if t > 0.6 and y % 5 == 0:
+                    put(im, ex + (1 if ex > cx else -1), y, P["tear"][0])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((MM_CX - cx) * PX, (MM_EYE_Y + 1) * PX)
+
+
+def mm_hand_frames():
+    """LFO Rate: his bone hands over the pit; the faster the LFO, the more they blur."""
+    frames = []
+    w, h = 50, 12
+    cx, hy = 25, 5
+    for i in range(8):
+        im = blank(w, h)
+        n = 1 + i // 2
+        for side in (-1, 1):
+            for k in range(n - 1, -1, -1):
+                off = k * 2 * side
+                lv = 1.0 if k == 0 else 0.55 - 0.1 * k
+                bx = cx + side * 15 + off
+                for x in range(cx + side * 9, bx + side, side):      # sleeve
+                    if dith(x, hy - 1, lv):
+                        put(im, x, hy - 1, P["v"][4]); put(im, x, hy, P["v"][3])
+                for (dx, dy) in ((0, 0), (1, 0), (0, 1), (1, 1), (2, 1), (0, 2), (2, 2), (1, 3), (3, 2)):
+                    xx = bx + dx * side
+                    if dith(xx, hy + dy, lv):
+                        put(im, xx, hy + dy, P["bone"][2] if k == 0 else P["bone"][0])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((MM_CX - cx) * PX, (MAW_BOX[1] - 4) * PX)
+
+
+def maw_abyss_frames():
+    """Abyss: something an octave down opens its eyes at the bottom of the throat."""
+    frames = []
+    _, _, w, h = MAW_BOX
+    for j in range(6):
+        im = blank(w, h)
+        if j:
+            sz = (j + 1) // 2
+            for ex in (MC[0] - 4, MC[0] + 3):
+                for dx in range(-sz + 1, sz + 1):
+                    put(im, ex + dx, MC[1], P["red"] if j < 4 else P["ember"])
+                if j >= 3:
+                    put(im, ex, MC[1] - 1, P["red"]); put(im, ex, MC[1] + 1, P["v"][6])
+                if j >= 5:
+                    put(im, ex, MC[1], P["flash"])
+            if j >= 4:                                  # a second, smaller pair below
+                for ex in (MC[0] - 2, MC[0] + 2):
+                    put(im, ex, MC[1] + 3, P["red"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (MAW_BOX[0] * PX, MAW_BOX[1] * PX)
+
+
+def mm_veil_frames():
+    """Crypt (send/return level): at 0 the whole crypt sinks into the dark."""
+    frames = []
+    w, h = CB[2] - 2, CB[3] - 2
+    for i in range(8):
+        lv = 0.9 * (1 - i / 7) ** 1.4
+        im = blank(w, h)
+        for y in range(h):
+            for x in range(w):
+                if dith(x, y, lv):
+                    put(im, x, y, P["void"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, ((CB[0] + 1) * PX, (CB[1] + 1) * PX)
+
+# --- 0.4.0: Summoned / Unsummoned ----------------------------------------------
+SUMMON_PARAM = {"DRIVE": "Drive On", "GHOSTS": "Ghosts On", "ECHO": "Echo On", "CRYPT": "Crypt On",
+                "HAUNT": "Haunt On", "PAN": "Pan On"}
+SUMMON_CHIP = (1050, 2, 176, 32)    # hi-res bounds, top right of every effect page
+EYE_CHIPS = [("DRIVE", "Drive On", 136, 96), ("GHOSTS", "Ghosts On", 136, 142), ("ECHO", "Echo On", 136, 188),
+             ("CRYPT", "Crypt On", 964, 96), ("HAUNT", "Haunt On", 964, 142), ("PAN", "Pan On", 964, 188)]
+EYE_CHIP_SIZE = (180, 40)
+VEIL_FROM = {"HAUNT": ("view_haunt", "haunt_rate")}   # pages whose veil covers only some layers
+
+
+def candle_chip(text, on, w, h):
+    """A chip with a candle: lit and red when on, snuffed and grey when off (2x pixels)."""
+    lw, lh = w // 2, h // 2
+    im = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, lw - 1, lh - 1], fill=rgba(P["v"][3] if on else P["void"]),
+                outline=rgba(P["red"] if on else P["v"][2]))
+    if on:
+        d.line([(1, 1), (lw - 2, 1)], fill=rgba(P["v"][5]))
+    cx, cy = 5, lh // 2 - 2
+    for k in range(1, 6):
+        put(im, cx, cy + k, P["bone"][2] if on else P["static"][1])
+        put(im, cx + 1, cy + k, P["bone"][1] if on else P["static"][0])
+    if on:
+        put(im, cx, cy, P["flame"]); put(im, cx + 1, cy, P["flame"]); put(im, cx, cy - 1, P["ember"])
+        put(im, cx + 1, cy - 2, P["ember"]); put(im, cx - 1, cy, P["red"], 160); put(im, cx + 2, cy, P["red"], 160)
+    else:
+        put(im, cx, cy - 1, P["static"][1]); put(im, cx + 1, cy - 3, P["static"][1]); put(im, cx, cy - 5, P["static"][0])
+    tx = 11 + (lw - 12 - text_w(text)) // 2
+    text_px(im, tx, (lh - 7) // 2, text, rgba(P["bone"][3] if on else P["bone"][0]))
+    return up(im, 2)
+
+
+def plain_chip(text, w, h, fill, outline, tcol):
+    lw, lh = w // 2, h // 2
+    im = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
+    ImageDraw.Draw(im).rectangle([0, 0, lw - 1, lh - 1], fill=rgba(fill), outline=rgba(outline))
+    text_px(im, (lw - text_w(text)) // 2, (lh - 7) // 2, text, rgba(tcol))
+    return up(im, 2)
+
+
+def veil_frames(box):
+    """Two frames over a page picture: 0 = Unsummoned (dark, a snuffed candle), 1 = nothing."""
+    x, y, w, h = box
+    lw, lh = (w + PX - 1) // PX, (h + PX - 1) // PX
+    im = blank(lw, lh)
+    for yy in range(lh):
+        for xx in range(lw):
+            if dith(xx, yy, 0.8):
+                put(im, xx, yy, P["void"])
+    text = "UNSUMMONED" if lw >= text_w("UNSUMMONED") + 4 else "ASLEEP"
+    ty = lh // 2 - 1
+    ImageDraw.Draw(im).rectangle([(lw - text_w(text)) // 2 - 2, ty - 9, (lw + text_w(text)) // 2 + 1, ty + 8],
+                                 fill=rgba(P["void"]))
+    cx = lw // 2
+    for k in range(1, 6):
+        put(im, cx, ty - 7 + k, P["bone"][1] if k < 5 else P["bone"][0])
+    put(im, cx, ty - 7, P["static"][1]); put(im, cx + 1, ty - 9, P["static"][0])
+    text_px(im, (lw - text_w(text)) // 2, ty, text, rgba(P["bone"][1]))
+    return [scanlines(up(im, PX)), up(blank(lw, lh), PX)], (x, y)
+
+
+def fine_text(img, x, y, text, col, k=2):
+    """Pixel text at k x k screen pixels (finer than the page art), straight onto a full-size image."""
+    small = Image.new("RGBA", (max(1, text_w(text)) + 1, 7), (0, 0, 0, 0))
+    text_px(small, 0, 0, text, rgba(col))
+    img.alpha_composite(up(small, k), (x, y))
+
+
+HAUNT_LEGEND = ["IT TAKES THE GHOSTS, THE ECHOES AND THE CRYPT",
+                "AND WALKS THEM AROUND YOUR HEAD.",
+                "YOUR OWN VOICE STAYS WHERE YOU LEFT IT."]
+HAUNT_SAYS = ["NOTHING MOVES. THEY WAIT.", "THEY CIRCLE YOUR HEAD.", "THEY DART FROM EAR TO EAR.",
+              "THEY SWELL WHEN YOU SING.", "HERE. THEN THERE. NEVER BOTH."]
+
+
+def haunt_legend(big):
+    for i, line in enumerate(HAUNT_LEGEND):
+        if text_w(line) * 2 > 1226 - 664:
+            sys.exit("HAUNT legend line too long: %r" % line)
+        fine_text(big, 664, 172 + i * 20, line, P["bone"][2] if i < 2 else P["bone"][1])
 
 
 # --- EYE omens (transparent; each strip draws only its own frames) ---------
@@ -1880,7 +2172,7 @@ def omen_layers():
                     if lid == 2:
                         put(im, ex + dx, 3, P["red"])
                 put(im, ex + 1 - look, 4 if lid == 1 else 3, P["flame"])
-    out.append(("omen_eyes", omen_strip(*first["eyes"], (24, 8), eyes), (48 * PX, 56 * PX)))
+    out.append(("omen_eyes", omen_strip(*first["eyes"], (24, 8), eyes), (48 * PX, 64 * PX)))
 
     def figure(im, j):
         level = [0.2, 0.4, 0.7, 1, 1, 1, 1, 0.7, 0.4, 0.15][j]
@@ -1896,7 +2188,7 @@ def omen_layers():
         eye = P["flash"] if j == 5 else P["tear"][1]
         if level >= 0.7:
             put(im, 6, 7, eye); put(im, 10, 7, eye)
-    out.append(("omen_figure", omen_strip(*first["figure"], (16, 30), figure), (238 * PX, 34 * PX)))
+    out.append(("omen_figure", omen_strip(*first["figure"], (16, 30), figure), (224 * PX, 34 * PX)))
 
     def whisper(text, show):
         def draw(im, j):
@@ -1911,7 +2203,7 @@ def omen_layers():
                             im.putpixel((x, y), sp[x, y])
         return draw
     a, n = first["whisper"]
-    out.append(("omen_whisper_l", omen_strip(a, n, (36, 9), whisper("DO NOT", [1, 2, 0, 2, 2, 1, 0, 1, 0, 0, 0, 0])), (38 * PX, 26 * PX)))
+    out.append(("omen_whisper_l", omen_strip(a, n, (36, 9), whisper("DO NOT", [1, 2, 0, 2, 2, 1, 0, 1, 0, 0, 0, 0])), (38 * PX, 76 * PX)))
     out.append(("omen_whisper_r", omen_strip(a, n, (54, 9), whisper("LOOK BACK", [0, 0, 0, 0, 1, 2, 0, 2, 2, 2, 1, 0])), (228 * PX, 76 * PX)))
 
     HAND = ["..#.#.#.#...", "..#.#.#.#...", "..#.#.#.#.#.", "..#######.#.", "..#########.", "..########..",
@@ -2137,6 +2429,8 @@ def build(sdk, preview):
         [d for d in defs if not (d["key"].startswith("radio") and d["key"][5:].isdigit())]
 
     # Pages.
+    chip_defs = {}
+    chip_defs["_toggle"] = by_key["toggle"]
     rnd = random.Random(1)
     previews = []
     for tab in tui["pageData"]["tabs"]:
@@ -2153,9 +2447,12 @@ def build(sdk, preview):
                 draw_corridor(bg)
             elif name == "PAN":
                 draw_pendulum_room(bg)
-            elif name == "MAW":
-                draw_maw_flesh(bg)
-        big = scanlines(up(bg, PX))
+            elif name == "CRYPT":
+                draw_crypt_scene(bg)
+        big = up(bg, PX)
+        if name == "HAUNT":
+            haunt_legend(big)
+        big = scanlines(big)
         bg_name = "bg_%s.png" % name.lower()
         save(big.convert("RGB"), bg_name)
         tab["componentDefinition"]["backgroundData"] = {
@@ -2164,11 +2461,15 @@ def build(sdk, preview):
         layers = [entry("background", "Image", {"version": 2, "imageType": "Regular", "colour": "0", "image": bg_name},
                         "0 0 %d %d" % (W, H))]
         layers += eye_layers(save, pid) if eye else page_layers(name, save, pid)
-        tab["componentDefinition"]["componentsData"] = layers + comps
+        chips = page_chips(name, save, pid, chip_defs)
+        chip_pv = [c.pop("_chip") for c in chips]
+        tab["componentDefinition"]["componentsData"] = layers + comps + chips
         popped = [(L, L.pop("_preview", None)) for L in layers[1:]]
         if preview:
-            previews.append((name, big, popped, comps))
+            previews.append((name, big, popped, comps, chip_pv))
 
+    chip_defs.pop("_toggle")
+    tui["pageData"]["componentDefinitions"]["localComponentDefinitions"].extend(chip_defs.values())
     json.dump(tui, open(os.path.join(OUT, "TUI.json"), "w"), indent=1)
     json.dump(qlinks, open(os.path.join(OUT, "Q-Links.json"), "w"), indent=4)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -2237,30 +2538,26 @@ PAGE_VIEWS = {"DRIVE": [("view_drive.png", drive_frames, "View Drive"), ("view_r
                        ("echo_clock.png", echo_clock_frames, "Echo Time"),
                        ("echo_sync.png", lambda: echo_sync_frames(SYNC_NAMES), "Echo Sync"),
                        ("echo_hush.png", echo_hush_frames, "Duck")],
-              "CRYPT": [("crypt_room.png", crypt_room_frames, "Size"),
-                        ("crypt_drapes.png", crypt_drape_frames, "Damping"),
-                        ("crypt_waves.png", crypt_wave_frames, "Decay"),
-                        ("crypt_dark.png", crypt_dark_frames, "Dark Tail"),
-                        ("crypt_pit.png", crypt_pit_frames, "Abyss"),
-                        ("crypt_candles.png", crypt_candle_frames, "Crypt Width"),
-                        ("crypt_censer.png", crypt_censer_frames, "Crypt Mod"),
-                        ("crypt_freeze.png", crypt_freeze_frames, "Freeze"),
-                        ("crypt_veil.png", crypt_veil_frames, "Crypt"),
-                        ("crypt_graph.png", crypt_graph_frames, "View Crypt")],
+              "CRYPT": [("mm_shadow.png", mm_shadow_frames, "Dark Tail"),
+                        ("maw_lips.png", maw_lip_frames, "Maw Tone"),
+                        ("maw_throat.png", maw_throat_frames, "Maw Time"),
+                        ("maw_glow.png", maw_glow_frames, "Regen"),
+                        ("maw_abyss.png", maw_abyss_frames, "Abyss"),
+                        ("maw_teeth.png", maw_teeth_frames, "Dense"),
+                        ("maw_node.png", maw_node_frames, "Node"),
+                        ("maw_lfo.png", maw_lfo_frames, "Maw LFO"),
+                        ("maw_freeze.png", maw_freeze_frames, "Freeze"),
+                        ("maw_sleep.png", maw_sleep_frames, "Engine"),
+                        ("mm_eyes.png", mm_eye_frames, "Regen"),
+                        ("mm_tears.png", mm_tear_frames, "Decay"),
+                        ("mm_hands.png", mm_hand_frames, "LFO Rate"),
+                        ("mm_veil.png", mm_veil_frames, "Crypt"),
+                        ("maw_sync.png", lambda: plate_sync_frames(SYNC_NAMES, ((MAW_BOX[0] + 35) * PX, (MAW_BOX[1] + 44) * PX)), "Maw Sync")],
               "PAN": [("pan_arc.png", pan_arc_frames, "Pan Depth"),
                       ("pan_shape.png", pan_shape_frames, "Auto Pan"),
                       ("pan_blade.png", pan_blade_frames, "Pan Phase"),
                       ("pan_rate.png", pan_rate_frames, "Pan Rate"),
                       ("pan_sync.png", lambda: plate_sync_frames(SYNC_NAMES, ((PAN_BOX[0] + 1) * PX, (PAN_BOX[1] + 5) * PX)), "Pan Sync")],
-              "MAW": [("maw_lips.png", maw_lip_frames, "Maw Tone"),
-                      ("maw_throat.png", maw_throat_frames, "Maw Time"),
-                      ("maw_glow.png", maw_glow_frames, "Regen"),
-                      ("maw_teeth.png", maw_teeth_frames, "Dense"),
-                      ("maw_node.png", maw_node_frames, "Node"),
-                      ("maw_lfo.png", maw_lfo_frames, "Maw LFO"),
-                      ("maw_freeze.png", maw_freeze_frames, "Freeze"),
-                      ("maw_sleep.png", maw_sleep_frames, "Engine"),
-                      ("maw_sync.png", lambda: plate_sync_frames(SYNC_NAMES, ((MAW_BOX[0] + 35) * PX, (MAW_BOX[1] + 46) * PX)), "Maw Sync")],
               "HAUNT": [("view_haunt.png", haunt_frames, "View Haunt"),
                         ("haunt_spread.png", haunt_spread_frames, "Spread"),
                         ("haunt_throw.png", haunt_throw_frames, "Throw"),
@@ -2271,11 +2568,76 @@ PAGE_VIEWS = {"DRIVE": [("view_drive.png", drive_frames, "View Drive"), ("view_r
 
 def page_layers(name, save, pid):
     out = []
+    boxes = []
     for fname, fn, param in PAGE_VIEWS.get(name, []):
         frames, origin = fn()
         if param in VIEW_FRAMES and len(frames) != VIEW_FRAMES[param]:
             sys.exit("%s: %d frames, expected %d" % (fname, len(frames), VIEW_FRAMES[param]))
         out.append(film_entry(save, pid, fname, frames, origin, param))
+        if name not in VEIL_FROM or fname[:-4] in VEIL_FROM[name]:
+            boxes.append((origin[0], origin[1], origin[0] + frames[0].width, origin[1] + frames[0].height))
+    if name in SUMMON_PARAM and boxes:
+        # Unsummoned: the page picture goes dark (frame 0); summoned, nothing (frame 1).
+        if name == "CRYPT":
+            box = (CB[0] * PX, CB[1] * PX, CB[2] * PX, CB[3] * PX)
+        else:
+            x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+            box = (x0, y0, max(b[2] for b in boxes) - x0, max(b[3] for b in boxes) - y0)
+        frames, origin = veil_frames(box)
+        out.append(film_entry(save, pid, "veil_%s.png" % name.lower(), frames, origin, SUMMON_PARAM[name]))
+    return out
+
+
+def chip_instance(name, key, param_index, bounds):
+    return {"version": 2,
+            "componentData": {"version": 1, "name": name, "type": key, "data": {"version": 1, "handleName": "Data"}},
+            "handle remapping": {"version": 1, "map": [{"key": "Data", "value": "Parameter %d" % param_index}]},
+            "bounds": {"version": 1, "acceptsHWFocus": "No", "showWhenDataModelInvalid": "Hide",
+                       "whenVisible": "Always", "boundsType": "Absolute", "bounds": "%d %d %d %d" % tuple(bounds)}}
+
+
+def chip_definition(toggle_def, key, on_file, off_file, w, h):
+    """A Button-only copy of gen_ui's toggle (same actions), sized to its baked images."""
+    d = json.loads(json.dumps(toggle_def))
+    d["key"] = key
+    btn = [c for c in d["value"]["componentsData"] if c["componentData"]["type"] == "Button"][0]
+    btn["componentData"]["data"]["onImage"] = on_file
+    btn["componentData"]["data"]["offImage"] = off_file
+    btn["bounds"]["bounds"] = "0 0 %d %d" % (w, h)
+    d["value"]["componentsData"] = [btn]
+    return d
+
+
+def page_chips(name, save, pid, defs):
+    """Summoned / Unsummoned on each effect page, the six switches on EYE, stage switches on
+    DRIVE, Engine and Freeze on CRYPT. Placed last so they sit on top of everything."""
+    out = []
+
+    def add(key, on_im, off_im, param, x, y):
+        w, h = on_im.size
+        if key not in defs:
+            on_f, off_f = "chip_%s_on.png" % key, "chip_%s_off.png" % key
+            save(on_im, on_f); save(off_im, off_f)
+            defs[key] = chip_definition(defs["_toggle"], "chip_" + key, on_f, off_f, w, h)
+        e = chip_instance("%s chip" % param, "chip_" + key, pid[param], (x, y, w, h))
+        e["_chip"] = (on_im, (x, y))
+        out.append(e)
+
+    if name == "EYE":
+        w, h = EYE_CHIP_SIZE
+        for text, param, x, y in EYE_CHIPS:
+            add("eye_" + text.lower(), candle_chip(text, True, w, h), candle_chip(text, False, w, h), param, x, y)
+    elif name in SUMMON_PARAM:
+        x, y, w, h = SUMMON_CHIP
+        add("summon", candle_chip("SUMMONED", True, w, h), candle_chip("UNSUMMONED", False, w, h), SUMMON_PARAM[name], x, y)
+    if name == "DRIVE":
+        for k, param in enumerate(("Velvet On", "Rust On", "Wire On")):
+            add("stage", chip("ON", True, 64, 32), chip("OFF", False, 64, 32), param, MARGIN_X + 10 + PITCH * k + 196, 98)
+    if name == "CRYPT":
+        add("engine", plain_chip("ENGINE MAW", 156, 36, P["red"], P["red"], P["bone"][3]),
+            plain_chip("ENGINE CRYPT", 156, 36, P["v"][2], P["v"][5], P["bone"][2]), "Engine", 948, 170)
+        add("freeze", plain_chip("FREEZE", 112, 36, P["tear"][0], P["tear"][2], P["tear"][2]),
+            plain_chip("FREEZE", 112, 36, P["v"][0], P["v"][3], P["bone"][1]), "Freeze", 1112, 170)
     return out
 
 
@@ -2288,7 +2650,7 @@ def write_previews(previews, params):
     except OSError:
         f_name = f_val = ImageFont.load_default()
     sheet, omens, view_sheets, eye_page = [], [], [], None
-    for name, big, layers, comps in previews:
+    for name, big, layers, comps, chip_pv in previews:
         im = big.convert("RGBA").copy()
         demo = {"eye_wings": 0.55, "eye_wisp": 0.7, "eye_tears": 0.6, "eye_eyes": 0.8,
                 "meter eye in l": 0.62, "meter eye in r": 0.58, "meter eye out l": 0.74, "meter eye out r": 0.7,
@@ -2301,7 +2663,8 @@ def write_previews(previews, params):
                 "haunt_dest": 1.0, "haunt_eye": 1.0,
                 "pan_arc": 6 / 7, "pan_shape": 0.25, "pan_blade": 2 / 11, "pan_rate": 3 / 7, "pan_sync": 0.0,
                 "maw_lips": 0.5, "maw_throat": 4 / 7, "maw_glow": 5 / 7, "maw_teeth": 5 / 7, "maw_node": 2 / 3,
-                "maw_lfo": 6 / 8, "maw_freeze": 0.0, "maw_sleep": 1.0, "maw_sync": 0.0}
+                "maw_lfo": 6 / 8, "maw_freeze": 0.0, "maw_sleep": 1.0, "maw_sync": 0.0,
+                "mm_shadow": 5 / 7, "mm_eyes": 5 / 7, "mm_tears": 3 / 7, "mm_hands": 3 / 7, "mm_veil": 1.0, "maw_abyss": 0.6}
         for L, pv in layers:
             if pv is None:
                 continue
@@ -2311,10 +2674,14 @@ def write_previews(previews, params):
             frames, origin = pv
             key = L["componentData"]["name"]
             t = demo.get(key, [0.45, 0.8, 0.95, 0.6, 0.35][int(key[-1]) - 1] if key.startswith("eye_flame") else 0.5)
+            if key.startswith("veil_"):
+                t = 1.0
             im.alpha_composite(frames[int(round(t * (len(frames) - 1)))], origin)
             if not key.startswith(("eye_", "meter")):
                 view_sheets.append((key, frames))
         d = ImageDraw.Draw(im)
+        for chip_im, at in chip_pv:
+            im.alpha_composite(chip_im.convert("RGBA"), at)
         for c in comps:
             cd = c["componentData"]
             x, y, w, h = bounds_of(c)

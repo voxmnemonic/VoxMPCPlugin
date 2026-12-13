@@ -169,60 +169,11 @@
       "name": "CRYPT",
       "controls": [
         {
-          "param": "Crypt",
-          "widget": "fader"
-        },
-        {
-          "param": "Damping",
+          "param": "Dense",
           "widget": "knob"
         },
         {
-          "param": "Crypt Width",
-          "widget": "knob"
-        },
-        "empty",
-        {
-          "param": "Size",
-          "widget": "knob"
-        },
-        {
-          "param": "Dark Tail",
-          "widget": "knob"
-        },
-        {
-          "param": "Freeze",
-          "widget": "switch"
-        },
-        "empty",
-        {
-          "param": "Decay",
-          "widget": "knob"
-        },
-        {
-          "param": "Abyss",
-          "widget": "knob"
-        },
-        "empty",
-        "empty",
-        {
-          "param": "Predelay",
-          "widget": "knob"
-        },
-        {
-          "param": "Crypt Mod",
-          "widget": "knob"
-        }
-      ]
-    },
-    {
-      "name": "MAW",
-      "controls": [
-        {
-          "param": "Engine",
-          "widget": "switch"
-        },
-        {
-          "param": "Maw Time",
+          "param": "Maw Tone",
           "widget": "knob"
         },
         {
@@ -234,37 +185,42 @@
           "widget": "fader"
         },
         {
-          "param": "Dense",
+          "param": "Regen",
           "widget": "knob"
         },
         {
-          "param": "Maw Sync",
-          "widget": "knob"
+          "param": "Node",
+          "widget": "switch"
         },
         {
           "param": "LFO Rate",
           "widget": "knob"
         },
+        "empty",
         {
-          "param": "Freeze",
-          "widget": "switch"
-        },
-        {
-          "param": "Regen",
-          "widget": "knob"
-        },
-        {
-          "param": "Maw Tone",
+          "param": "Maw Time",
           "widget": "knob"
         },
         {
           "param": "Time Move",
           "widget": "switch"
         },
+        {
+          "param": "Dark Tail",
+          "widget": "knob"
+        },
         "empty",
         {
-          "param": "Node",
-          "widget": "switch"
+          "param": "Maw Sync",
+          "widget": "knob"
+        },
+        {
+          "param": "Abyss",
+          "widget": "knob"
+        },
+        {
+          "param": "Decay",
+          "widget": "knob"
         }
       ]
     },

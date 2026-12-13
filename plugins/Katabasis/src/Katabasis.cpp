@@ -57,6 +57,8 @@ enum P
     kPanMode, kPanSync, kPanRate, kPanDepth, kPanPhase,
     // 0.3.0: MAW, the second CRYPT engine (appended; order is permanent).
     kEngine, kMawDense, kMawRegen, kMawTime, kMawSync, kMawTone, kMawNode, kMawLfo, kMawLfoRate, kMawMove,
+    // 0.4.0: Summoned / Unsummoned (one per effect) and per-stage drive switches (appended; order is permanent).
+    kDriveOn, kGhostsOn, kEchoOn, kCryptOn, kHauntOn, kPanOn, kVelOn, kRustOn, kWireOn,
     kNumParams
 };
 constexpr int kFirstReadout = kEyeInL;
@@ -160,7 +162,9 @@ public:
         addParam(floatParam("pan_depth", "Pan Depth", 0.0f, 100.0f, 100.0f, "%", 0));
         addParam(floatParam("pan_phase", "Pan Phase", 0.0f, 360.0f, 0.0f, "deg", 0));
 
-        addParam(choiceParam("crypt_engine", "Engine", {"Crypt", "Maw"}, 0));
+        // 0.4.0: Maw is the default engine (the merged CRYPT page puts it first); the
+        // classic presets ask for the Crypt engine by name.
+        addParam(choiceParam("crypt_engine", "Engine", {"Crypt", "Maw"}, 1));
         addParam(floatParam("maw_dense", "Dense", 0.0f, 100.0f, 60.0f, "%", 0));
         addParam(floatParam("maw_regen", "Regen", 0.0f, 100.0f, 40.0f, "%", 0));
         addParam(logParam("maw_time", "Maw Time", 5.0f, 2000.0f, 220.0f, "ms", 0));
@@ -174,6 +178,18 @@ public:
         addParam(floatParam("maw_lfo", "Maw LFO", -100.0f, 100.0f, 20.0f, "%", 0));
         addParam(logParam("maw_lfo_rate", "LFO Rate", 0.02f, 10.0f, 0.3f, "Hz", 2));
         addParam(choiceParam("maw_move", "Time Move", {"Blend", "Glide", "Jump"}, 0));
+
+        // 0.4.0: each effect can be Summoned (on) or Unsummoned (bypassed, with a ~15 ms
+        // crossfade), and each drive stage switched on/off without losing its knob setting.
+        addParam(boolParam("drive_on", "Drive On", true));
+        addParam(boolParam("ghosts_on", "Ghosts On", true));
+        addParam(boolParam("echo_on", "Echo On", true));
+        addParam(boolParam("crypt_on", "Crypt On", true));
+        addParam(boolParam("haunt_on", "Haunt On", true));
+        addParam(boolParam("pan_on", "Pan On", true));
+        addParam(boolParam("vel_on", "Velvet On", true));
+        addParam(boolParam("rust_on", "Rust On", true));
+        addParam(boolParam("wire_on", "Wire On", true));
 
         addPrograms();
         for (int i = 0; i < kNumReadouts; ++i) { meter_[i].store(0.0f); told_[i] = -1; }
@@ -198,6 +214,7 @@ public:
         chorus_.prepare(sampleRate);
         echo_.prepare(sampleRate);
         crypt_.prepare(sampleRate);
+        hall_.prepare(sampleRate);
         maw_.prepare(sampleRate);
         haunt_.prepare(sampleRate);
         pan_.prepare(sampleRate);
@@ -209,13 +226,15 @@ public:
 
     void reset() override
     {
-        drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); maw_.reset(); haunt_.reset(); pan_.reset(); eye_.reset();
+        drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); hall_.reset(); maw_.reset(); haunt_.reset(); pan_.reset(); eye_.reset();
         for (auto& b : lowCut_) b.reset();
         env_ = 0.0f; onsetArmed_ = true;
         echoHold_ = cryptHold_ = 0.0f;
         sm_ = Targets(); readTargets(sm_); sm_.snapped = true;
         echoOn_ = cryptOn_ = false;
-        engSm_ = getInt(kEngine) == 1 ? 1.0f : 0.0f; runCrypt_ = runMaw_ = false;
+        engSm_ = getInt(kEngine) == 1 ? 1.0f : 0.0f; runCrypt_ = runMaw_ = runHall_ = false;
+        hallSm_ = 0.0f;
+        hauntOnSm_ = getBool(kHauntOn) ? 1.0f : 0.0f;
     }
 
     void process(mpc::ProcessContext& ctx) override
@@ -230,11 +249,15 @@ public:
         lowCut_[0].setCoeffs(bq); lowCut_[1].setCoeffs(bq);
 
         kb::DriveSettings ds;
-        ds.route = getInt(kRoute); ds.mix = get(kDriveMix) * 0.01f;
+        // Unsummoned drive = Drive Mix 0; a stage switched off fades its weight to 0 and
+        // keeps its curve. The drive smooths both (~15 ms), so neither clicks.
+        ds.route = getInt(kRoute); ds.mix = getBool(kDriveOn) ? get(kDriveMix) * 0.01f : 0.0f;
         const int dIdx[3] = {kVelDrive, kRustDrive, kWireDrive};
+        const int onIdx[3] = {kVelOn, kRustOn, kWireOn};
         for (int s = 0; s < 3; ++s)
         {
             ds.drive[s] = get(dIdx[s]) * 0.01f;
+            ds.on[s] = getBool(onIdx[s]);
             ds.tone[s] = get(dIdx[s] + 1) * 0.01f;
             ds.level[s] = dbToGain(get(dIdx[s] + 2));
         }
@@ -266,7 +289,14 @@ public:
         }
         maw_.setup(ms);
         const float engT = getInt(kEngine) == 1 ? 1.0f : 0.0f;
-        haunt_.setup(getInt(kHauntMode), get(kHauntRate), get(kHauntDepth) * 0.01f, get(kHauntSpread) * 0.01f);
+        // Haunt's depth is read per block: ease the Summoned switch over ~20 ms of blocks.
+        {
+            const float target = getBool(kHauntOn) ? 1.0f : 0.0f;
+            const float a = std::min(1.0f, (float)n / (0.02f * sr_));
+            hauntOnSm_ += a * (target - hauntOnSm_);
+            if (std::fabs(target - hauntOnSm_) < 1e-3f) hauntOnSm_ = target;
+        }
+        haunt_.setup(getInt(kHauntMode), get(kHauntRate), get(kHauntDepth) * 0.01f * hauntOnSm_, get(kHauntSpread) * 0.01f);
 
         {   // AUTO PAN
             const int psync = getInt(kPanSync);
@@ -277,7 +307,8 @@ public:
                 const float beats = mpc::dsp::divisionBeats(psync - 1);
                 hz = (float)(ctx.transport.bpm / 60.0) / std::max(beats, 1e-3f);
             }
-            pan_.setup(getInt(kPanMode), hz, get(kPanDepth) * 0.01f, phOff);
+            // Unsummoned = depth 0 (AutoPan smooths its depth over ~15 ms).
+            pan_.setup(getInt(kPanMode), hz, getBool(kPanOn) ? get(kPanDepth) * 0.01f : 0.0f, phOff);
             if (psync > 0 && ctx.transport.playing && ctx.transport.ppqValid)
             {
                 const double cyc = ctx.transport.ppqPos / (double)mpc::dsp::divisionBeats(psync - 1);
@@ -287,7 +318,8 @@ public:
 
         const bool throwing = getBool(kThrow);
         const int dest = getInt(kThrowDest);
-        const bool throwE = throwing && dest != 1, throwC = throwing && dest != 0;
+        const bool echoSummoned = getBool(kEchoOn), cryptSummoned = getBool(kCryptOn);
+        const bool throwE = throwing && dest != 1 && echoSummoned, throwC = throwing && dest != 0 && cryptSummoned;
         const float echoRel = std::exp(std::log(0.001f) / (4.0f * sr_));
         const float ringSec = engT > 0.5f ? maw_.ringSeconds() : 1.5f * cs.decay;
         const float cryptRel = std::exp(std::log(0.001f) / (std::max(1.0f, ringSec) * sr_));
@@ -295,11 +327,16 @@ public:
         const bool eyeOn = getBool(kEye);
         const float k = 0.0015f;   // ~15 ms smoothing at 44.1 kHz
 
-        // Wake the echo/crypt from a clean state when they come back into use.
-        const bool echoNeeded = t.echoMix > 1e-4f || throwE || echoHold_ > 1e-4f || sm_.echoMix > 1e-4f;
-        const bool cryptNeeded = t.cryptMix > 1e-4f || throwC || cryptHold_ > 1e-4f || sm_.cryptMix > 1e-4f || cs.freeze;
+        // Wake the echo/crypt from a clean state when they come back into use. Unsummoned,
+        // a return fades out (sm_.echoOn / sm_.cryptOn) and then stops; summoned again it starts clean.
+        const bool echoNeeded = (echoSummoned || sm_.echoOn > 1e-4f) &&
+            (t.echoMix > 1e-4f || throwE || echoHold_ > 1e-4f || sm_.echoMix > 1e-4f);
+        const bool cryptNeeded = (cryptSummoned || sm_.cryptOn > 1e-4f) &&
+            (t.cryptMix > 1e-4f || throwC || cryptHold_ > 1e-4f || sm_.cryptMix > 1e-4f || cs.freeze);
+        if (!echoNeeded) echoHold_ = 0.0f;
+        if (!cryptNeeded) cryptHold_ = 0.0f;
         if (echoNeeded && !echoOn_) echo_.reset();
-        if (cryptNeeded && !cryptOn_) { crypt_.reset(); maw_.reset(); engSm_ = engT; runCrypt_ = runMaw_ = false; }
+        if (cryptNeeded && !cryptOn_) { crypt_.reset(); hall_.reset(); maw_.reset(); engSm_ = engT; runCrypt_ = runMaw_ = runHall_ = false; hallSm_ = 0.0f; }
         echoOn_ = echoNeeded; cryptOn_ = cryptNeeded;
         // Engines: each runs only while it is heard; one that comes back starts clean.
         const bool wantCrypt = cryptOn_ && (engT < 0.5f || engSm_ < 0.999f);
@@ -307,6 +344,13 @@ public:
         if (wantCrypt && !runCrypt_) crypt_.reset();
         if (wantMaw && !runMaw_) maw_.reset();
         runCrypt_ = wantCrypt; runMaw_ = wantMaw;
+        // The Maw's answers fall into a dark crypt behind it: a second Crypt fed by the
+        // Maw's output, sent by Dark Tail (Size, Decay, Damping, Abyss shape it as usual).
+        const float hallT = cs.dark * 0.6f;
+        const bool wantHall = wantMaw && (hallT > 1e-4f || hallSm_ > 1e-4f);
+        if (wantHall && !runHall_) { hall_.reset(); hallSm_ = 0.0f; }
+        runHall_ = wantHall;
+        if (runHall_) hall_.setup(cs);
         const float engK = 1.0f / (0.04f * sr_);
 
         for (int i = 0; i < n; ++i)
@@ -317,6 +361,7 @@ public:
             sm_.in += k * (t.in - sm_.in); sm_.out += k * (t.out - sm_.out); sm_.mix += k * (t.mix - sm_.mix);
             sm_.dbl += k * (t.dbl - sm_.dbl); sm_.dblW += k * (t.dblW - sm_.dblW); sm_.chr += k * (t.chr - sm_.chr);
             sm_.echoMix += k * (t.echoMix - sm_.echoMix); sm_.cryptMix += k * (t.cryptMix - sm_.cryptMix);
+            sm_.echoOn += k * (t.echoOn - sm_.echoOn); sm_.cryptOn += k * (t.cryptOn - sm_.cryptOn);
 
             // Voice: trim, low cut, drive.
             float vl = lowCut_[0].process(inL * sm_.in), vr = lowCut_[1].process(inR * sm_.in);
@@ -352,8 +397,8 @@ public:
             {
                 // Throw opens the return over ~10 ms (no step), then holds it while the thrown tail rings.
                 echoHold_ = throwE ? echoHold_ + 0.0025f * (0.85f - echoHold_) : echoHold_ * echoRel;
-                const float ret = std::max(sm_.echoMix, echoHold_);
-                const float send = throwE ? 1.0f : (ret > 1e-4f ? sm_.echoMix / ret : 0.0f);
+                const float ret = std::max(sm_.echoMix, echoHold_) * sm_.echoOn;
+                const float send = !echoSummoned ? 0.0f : throwE ? 1.0f : (ret > 1e-4f ? sm_.echoMix * sm_.echoOn / ret : 0.0f);
                 sendE_ += 0.003f * (send - sendE_);
                 echo_.process(vl * sendE_, vr * sendE_, el, er);
                 const float duckGain = 1.0f - duck * 0.85f * mpc::clamp(env_ * 5.0f, 0.0f, 1.0f);
@@ -364,8 +409,8 @@ public:
             if (cryptOn_)
             {
                 cryptHold_ = throwC ? cryptHold_ + 0.0025f * (0.8f - cryptHold_) : cryptHold_ * cryptRel;
-                const float ret = std::max(sm_.cryptMix, cryptHold_);
-                const float send = throwC ? 1.0f : (ret > 1e-4f ? sm_.cryptMix / ret : 0.0f);
+                const float ret = std::max(sm_.cryptMix, cryptHold_) * sm_.cryptOn;
+                const float send = !cryptSummoned ? 0.0f : throwC ? 1.0f : (ret > 1e-4f ? sm_.cryptMix * sm_.cryptOn / ret : 0.0f);
                 sendC_ += 0.003f * (send - sendC_);
                 if (engSm_ < engT) engSm_ = std::min(engT, engSm_ + engK);
                 else if (engSm_ > engT) engSm_ = std::max(engT, engSm_ - engK);
@@ -380,6 +425,12 @@ public:
                 if (runMaw_ && engSm_ > 0.0f)
                 {
                     float a, b; maw_.process(cinL, cinR, a, b);
+                    if (runHall_)
+                    {
+                        hallSm_ += k * (hallT - hallSm_);
+                        float ha, hb; hall_.process(a * hallSm_, b * hallSm_, ha, hb);
+                        a += 0.7f * ha; b += 0.7f * hb;
+                    }
                     const float g = std::sqrt(engSm_);
                     rl += a * g; rr += b * g;
                 }
@@ -415,14 +466,16 @@ public:
 private:
     struct Targets
     {
-        float in = 1, out = 1, mix = 1, dbl = 0, dblW = 1, chr = 0, echoMix = 0, cryptMix = 0;
+        float in = 1, out = 1, mix = 1, dbl = 0, dblW = 1, chr = 0, echoMix = 0, cryptMix = 0, echoOn = 1, cryptOn = 1;
         bool snapped = false;
     };
     void readTargets(Targets& t) const
     {
         t.in = dbToGain(get(kInput)); t.out = dbToGain(get(kOutput)); t.mix = get(kMix) * 0.01f;
-        t.dbl = get(kDouble) * 0.01f; t.dblW = get(kDblWidth) * 0.01f; t.chr = get(kChrMix) * 0.01f;
+        const float ghosts = getBool(kGhostsOn) ? 1.0f : 0.0f;
+        t.dbl = get(kDouble) * 0.01f * ghosts; t.dblW = get(kDblWidth) * 0.01f; t.chr = get(kChrMix) * 0.01f * ghosts;
         t.echoMix = get(kEchoMix) * 0.01f; t.cryptMix = get(kCryptMix) * 0.01f;
+        t.echoOn = getBool(kEchoOn) ? 1.0f : 0.0f; t.cryptOn = getBool(kCryptOn) ? 1.0f : 0.0f;
     }
 
     // Transparent below -2 dBFS, then a soft knee to a hard 0 dBFS ceiling: protects a PA.
@@ -463,7 +516,9 @@ private:
     void updateViews(bool omensOn)
     {
         kb::ViewInputs in;
-        in.drive[0] = get(kVelDrive) * 0.01f; in.drive[1] = get(kRustDrive) * 0.01f; in.drive[2] = get(kWireDrive) * 0.01f;
+        in.drive[0] = getBool(kVelOn) ? get(kVelDrive) * 0.01f : 0.0f;
+        in.drive[1] = getBool(kRustOn) ? get(kRustDrive) * 0.01f : 0.0f;
+        in.drive[2] = getBool(kWireOn) ? get(kWireDrive) * 0.01f : 0.0f;
         in.dbl = get(kDouble) * 0.01f; in.detune = get(kDetune) / 30.0f;
         in.echoMode = getInt(kEchoMode); in.feedback = get(kFeedback) / 95.0f;
         in.predelay = get(kPredelay) / 250.0f; in.decay = getNormalised(kDecay);
@@ -502,52 +557,53 @@ private:
             for (const Set& s : sets) v[(size_t)s.p] = s.v;
             addProgram(name, v);
         };
-        make("Velvet Ghost", {});
-        make("Descent", {{kVelDrive, 40}, {kDouble, 35}, {kChrMix, 20}, {kEchoMix, 25}, {kCryptMix, 35},
+        make("Velvet Ghost", {});   // 0.4.0 defaults: the Maw engine
+        // Programs 1-17 were voiced on the Crypt engine (the default before 0.4.0) and ask for it.
+        make("Descent", {{kEngine, 0}, {kVelDrive, 40}, {kDouble, 35}, {kChrMix, 20}, {kEchoMix, 25}, {kCryptMix, 35},
                          {kDecay, 7.0f}, {kDarkTail, 70}, {kAbyss, 35}, {kHauntMode, 1}, {kHauntRate, 0.08f}});
-        make("Radio Seance", {{kRoute, 0}, {kVelDrive, 20}, {kWireDrive, 65}, {kWireTone, 40}, {kDriveMix, 80},
+        make("Radio Seance", {{kEngine, 0}, {kRoute, 0}, {kVelDrive, 20}, {kWireDrive, 65}, {kWireTone, 40}, {kDriveMix, 80},
                               {kEchoMix, 30}, {kEchoMode, 2}, {kEchoTone, 30}, {kCryptMix, 15}, {kHauntMode, 2}, {kHauntRate, 1.5f}});
-        make("Choir Of One", {{kVelDrive, 15}, {kDouble, 70}, {kDetune, 16}, {kChrMix, 45}, {kChrDepth, 55},
+        make("Choir Of One", {{kEngine, 0}, {kVelDrive, 15}, {kDouble, 70}, {kDetune, 16}, {kChrMix, 45}, {kChrDepth, 55},
                               {kCryptMix, 35}, {kSize, 80}, {kDecay, 5.0f}, {kHauntMode, 3}, {kHauntDepth, 70}});
-        make("Stage Throw", {{kVelDrive, 25}, {kDouble, 20}, {kEchoMix, 0}, {kEchoSync, 1 + 7}, {kFeedback, 45},
+        make("Stage Throw", {{kEngine, 0}, {kVelDrive, 25}, {kDouble, 20}, {kEchoMix, 0}, {kEchoSync, 1 + 7}, {kFeedback, 45},
                              {kCryptMix, 12}, {kThrowDest, 2}, {kHauntMode, 1}, {kHauntRate, 0.25f}});
-        make("Broken Megaphone", {{kRoute, 2}, {kVelDrive, 50}, {kRustDrive, 55}, {kWireDrive, 70}, {kDriveMix, 100},
+        make("Broken Megaphone", {{kEngine, 0}, {kRoute, 2}, {kVelDrive, 50}, {kRustDrive, 55}, {kWireDrive, 70}, {kDriveMix, 100},
                                   {kLowCut, 250}, {kRustLevel, 2}, {kWireLevel, 2}, {kEchoMix, 20}, {kEchoMode, 0}, {kCryptMix, 10}});
-        make("Abyss Hymn", {{kVelDrive, 10}, {kDouble, 40}, {kCryptMix, 55}, {kSize, 100}, {kDecay, 14.0f},
+        make("Abyss Hymn", {{kEngine, 0}, {kVelDrive, 10}, {kDouble, 40}, {kCryptMix, 55}, {kSize, 100}, {kDecay, 14.0f},
                             {kDarkTail, 100}, {kAbyss, 70}, {kDamping, 60}, {kHauntMode, 1}, {kHauntRate, 0.04f}});
-        make("Clean Voice", {{kVelDrive, 0}, {kDriveMix, 0}, {kCryptMix, 0}});
+        make("Clean Voice", {{kEngine, 0}, {kVelDrive, 0}, {kDriveMix, 0}, {kCryptMix, 0}});
         // Metal (sync values: 0 = Free, then 1 + the division index: 1/16 = 5, 1/8 = 8, 1/8D = 10, 1/4 = 11, 1/4D = 13, 1/2 = 14).
-        make("Black Throat", {{kOutput, -3.0f}, {kLowCut, 180}, {kRoute, 0}, {kVelDrive, 35}, {kRustDrive, 70}, {kRustTone, 60}, {kWireDrive, 45},
+        make("Black Throat", {{kEngine, 0}, {kOutput, -3.0f}, {kLowCut, 180}, {kRoute, 0}, {kVelDrive, 35}, {kRustDrive, 70}, {kRustTone, 60}, {kWireDrive, 45},
                               {kDriveMix, 100}, {kDouble, 50}, {kDetune, 18}, {kDblTime, 22}, {kEchoMix, 15}, {kEchoSync, 8},
                               {kFeedback, 30}, {kEchoTone, 40}, {kCryptMix, 25}, {kSize, 80}, {kDecay, 4.5f}, {kDarkTail, 55}});
-        make("Death Growl", {{kLowCut, 70}, {kRoute, 1}, {kVelDrive, 70}, {kVelTone, 35}, {kRustDrive, 45}, {kRustTone, 30},
+        make("Death Growl", {{kEngine, 0}, {kLowCut, 70}, {kRoute, 1}, {kVelDrive, 70}, {kVelTone, 35}, {kRustDrive, 45}, {kRustTone, 30},
                              {kDriveMix, 90}, {kDouble, 40}, {kDetune, 8}, {kDblTime, 26}, {kEchoMix, 0}, {kCryptMix, 18},
                              {kSize, 55}, {kDecay, 2.2f}, {kAbyss, 35}, {kDarkTail, 40}, {kThrowDest, 1}});
-        make("Hellfire Screams", {{kLowCut, 150}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 50}, {kWireDrive, 60}, {kWireTone, 60},
+        make("Hellfire Screams", {{kEngine, 0}, {kLowCut, 150}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 50}, {kWireDrive, 60}, {kWireTone, 60},
                                   {kDriveMix, 100}, {kDouble, 80}, {kDetune, 14}, {kDblWidth, 100}, {kChrMix, 15},
                                   {kEchoMix, 0}, {kEchoSync, 11}, {kFeedback, 50}, {kThrowDest, 0}, {kCryptMix, 18}, {kSize, 70}});
-        make("Doom Sermon", {{kLowCut, 90}, {kVelDrive, 45}, {kVelTone, 40}, {kDriveMix, 80}, {kDouble, 30}, {kDetune, 10},
+        make("Doom Sermon", {{kEngine, 0}, {kLowCut, 90}, {kVelDrive, 45}, {kVelTone, 40}, {kDriveMix, 80}, {kDouble, 30}, {kDetune, 10},
                              {kEchoMix, 25}, {kEchoSync, 13}, {kFeedback, 42}, {kEchoTone, 35}, {kWobble, 25},
                              {kCryptMix, 40}, {kSize, 90}, {kDecay, 8.0f}, {kDarkTail, 70}, {kDamping, 55}});
         // Industrial
-        make("Machine Prayer", {{kLowCut, 300}, {kRoute, 0}, {kRustDrive, 40}, {kWireDrive, 80}, {kWireTone, 70}, {kDriveMix, 100},
+        make("Machine Prayer", {{kEngine, 0}, {kLowCut, 300}, {kRoute, 0}, {kRustDrive, 40}, {kWireDrive, 80}, {kWireTone, 70}, {kDriveMix, 100},
                                 {kEchoMix, 30}, {kEchoMode, 2}, {kEchoSync, 5}, {kFeedback, 50}, {kEchoTone, 60},
                                 {kCryptMix, 10}, {kSize, 20}, {kDecay, 1.0f}, {kHauntMode, 4}, {kHauntRate, 4.0f}, {kHauntDepth, 60}});
-        make("Rust Belt PA", {{kLowCut, 420}, {kRoute, 2}, {kVelDrive, 30}, {kRustDrive, 75}, {kRustTone, 70}, {kWireDrive, 45},
+        make("Rust Belt PA", {{kEngine, 0}, {kLowCut, 420}, {kRoute, 2}, {kVelDrive, 30}, {kRustDrive, 75}, {kRustTone, 70}, {kWireDrive, 45},
                               {kDriveMix, 100}, {kEchoMix, 20}, {kEchoMode, 0}, {kEchoSync, 8}, {kFeedback, 25},
                               {kCryptMix, 12}, {kSize, 25}, {kDecay, 0.9f}, {kDamping, 70}});
-        make("Static Liturgy", {{kLowCut, 200}, {kWireDrive, 90}, {kWireTone, 55}, {kDriveMix, 60}, {kDouble, 25},
+        make("Static Liturgy", {{kEngine, 0}, {kLowCut, 200}, {kWireDrive, 90}, {kWireTone, 55}, {kDriveMix, 60}, {kDouble, 25},
                                 {kChrMix, 30}, {kChrRate, 2.5f}, {kChrDepth, 70}, {kEchoMix, 25}, {kEchoMode, 1}, {kEchoSync, 7},
                                 {kFeedback, 45}, {kWobble, 40}, {kCryptMix, 15}, {kHauntMode, 2}, {kHauntRate, 1.5f}, {kHauntDepth, 70}});
         // Ambient, reverb-heavy
-        make("Drowned Cathedral", {{kOutput, -5.5f}, {kVelDrive, 10}, {kDouble, 50}, {kDetune, 14}, {kChrMix, 35}, {kEchoMix, 25}, {kEchoMode, 1},
+        make("Drowned Cathedral", {{kEngine, 0}, {kOutput, -5.5f}, {kVelDrive, 10}, {kDouble, 50}, {kDetune, 14}, {kChrMix, 35}, {kEchoMix, 25}, {kEchoMode, 1},
                                    {kEchoSync, 13}, {kFeedback, 55}, {kEchoTone, 30}, {kCryptMix, 65}, {kSize, 100}, {kDecay, 16.0f},
                                    {kPredelay, 60}, {kDamping, 55}, {kDarkTail, 80}, {kCryptMod, 60}, {kHauntMode, 3},
                                    {kHauntRate, 0.08f}, {kHauntDepth, 60}});
-        make("Below The Choir", {{kOutput, -3.0f}, {kVelDrive, 8}, {kDouble, 60}, {kChrMix, 40}, {kChrDepth, 55}, {kEchoMix, 15}, {kEchoMode, 3},
+        make("Below The Choir", {{kEngine, 0}, {kOutput, -3.0f}, {kVelDrive, 8}, {kDouble, 60}, {kChrMix, 40}, {kChrDepth, 55}, {kEchoMix, 15}, {kEchoMode, 3},
                                  {kEchoSync, 11}, {kFeedback, 40}, {kCryptMix, 60}, {kSize, 90}, {kDecay, 12.0f},
                                  {kDarkTail, 100}, {kAbyss, 80}, {kDamping, 50}});
-        make("Endless Night", {{kOutput, -5.0f}, {kVelDrive, 5}, {kDouble, 20}, {kEchoMix, 30}, {kEchoSync, 14}, {kFeedback, 70}, {kEchoTone, 25},
+        make("Endless Night", {{kEngine, 0}, {kOutput, -5.0f}, {kVelDrive, 5}, {kDouble, 20}, {kEchoMix, 30}, {kEchoSync, 14}, {kFeedback, 70}, {kEchoTone, 25},
                                {kWobble, 30}, {kCryptMix, 70}, {kSize, 100}, {kDecay, 20.0f}, {kDarkTail, 90}, {kCryptMod, 50},
                                {kHauntMode, 1}, {kHauntRate, 0.05f}, {kHauntDepth, 80}});
         // 0.3.0: the Maw engine.
@@ -557,6 +613,32 @@ private:
                               {kMawRegen, 82}, {kMawTime, 140}, {kMawTone, 25}, {kMawNode, 1}, {kMawLfo, 25}, {kMawLfoRate, 0.6f}});
         make("Falling Choir", {{kDouble, 45}, {kChrMix, 25}, {kCryptMix, 50}, {kEngine, 1}, {kMawDense, 95}, {kMawRegen, 57},
                                {kMawTime, 450}, {kMawTone, -55}, {kMawNode, 2}, {kMawLfo, 40}, {kMawLfoRate, 0.15f}, {kPredelay, 60}});
+        // 0.4.0: ten heavily distorted voices, all on the Maw engine (programs 21-30).
+        make("Furnace Mouth", {{kOutput, -3.5f}, {kLowCut, 150}, {kRoute, 0}, {kVelDrive, 80}, {kRustDrive, 70}, {kWireDrive, 30}, {kDriveMix, 100},
+                               {kDouble, 30}, {kCryptMix, 25}, {kMawDense, 70}, {kMawRegen, 50}, {kMawTime, 180}, {kMawNode, 1}, {kDarkTail, 40}});
+        make("Bone Saw", {{kOutput, 1.5f}, {kLowCut, 300}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 90}, {kRustTone, 75}, {kWireDrive, 70}, {kWireTone, 65},
+                          {kDriveMix, 100}, {kEchoMix, 20}, {kEchoSync, 5}, {kFeedback, 40}, {kEchoMode, 0}, {kCryptMix, 12},
+                          {kHauntMode, 4}, {kHauntRate, 6.0f}, {kHauntDepth, 50}});
+        make("Throat Of Nails", {{kLowCut, 100}, {kRoute, 1}, {kVelDrive, 90}, {kVelTone, 30}, {kRustDrive, 85}, {kDriveMix, 100},
+                                 {kDouble, 60}, {kDetune, 20}, {kCryptMix, 20}, {kMawDense, 90}, {kMawRegen, 45}, {kMawTime, 90}, {kMawNode, 1}});
+        make("Siren Of Rust", {{kOutput, -1.5f}, {kLowCut, 400}, {kRoute, 0}, {kRustDrive, 60}, {kWireDrive, 95}, {kDriveMix, 100}, {kEchoMix, 30},
+                               {kEchoMode, 1}, {kEchoSync, 8}, {kFeedback, 55}, {kWobble, 35}, {kCryptMix, 15}});
+        make("Grave Choir Fuzz", {{kOutput, -1.5f}, {kVelDrive, 70}, {kRustDrive, 75}, {kDriveMix, 100}, {kDouble, 85}, {kDetune, 22}, {kChrMix, 30},
+                                  {kCryptMix, 40}, {kMawDense, 95}, {kMawRegen, 55}, {kMawTime, 400}, {kMawTone, -40}, {kMawNode, 2}, {kDarkTail, 60}});
+        make("Meat Hook PA", {{kOutput, 1.5f}, {kLowCut, 450}, {kRoute, 2}, {kVelDrive, 60}, {kRustDrive, 80}, {kWireDrive, 80}, {kDriveMix, 100},
+                              {kEchoMix, 15}, {kEchoMode, 0}, {kEchoSync, 8}, {kFeedback, 30}, {kCryptMix, 10}, {kDarkTail, 10}});
+        make("Sermon In Static", {{kOutput, -2.5f}, {kLowCut, 200}, {kRoute, 0}, {kVelDrive, 75}, {kRustDrive, 50}, {kWireDrive, 85}, {kWireTone, 30},
+                                  {kDriveMix, 100}, {kChrMix, 40}, {kChrRate, 3.0f}, {kChrDepth, 80}, {kEchoMix, 25}, {kEchoMode, 2},
+                                  {kCryptMix, 20}, {kMawNode, 3}, {kHauntMode, 2}, {kHauntRate, 2.0f}, {kHauntDepth, 60}});
+        make("Blackened Wail", {{kRoute, 1}, {kVelDrive, 85}, {kRustDrive, 60}, {kWireDrive, 50}, {kDriveMix, 95}, {kDouble, 50},
+                                {kEchoMix, 30}, {kEchoSync, 13}, {kFeedback, 50}, {kEchoTone, 30}, {kCryptMix, 45}, {kMawDense, 80},
+                                {kMawRegen, 65}, {kMawTime, 500}, {kMawTone, -60}, {kMawLfo, -40}, {kDarkTail, 80}});
+        make("Iron Lung", {{kLowCut, 200}, {kRoute, 0}, {kVelDrive, 50}, {kRustDrive, 100}, {kRustTone, 40}, {kDriveMix, 100},
+                           {kCryptMix, 20}, {kMawRegen, 70}, {kMawSync, 5}, {kMawMove, 2}, {kMawNode, 1},
+                           {kHauntMode, 3}, {kHauntDepth, 80}});
+        make("Hellmouth", {{kRoute, 0}, {kVelDrive, 90}, {kRustDrive, 90}, {kWireDrive, 60}, {kDriveMix, 100}, {kDouble, 40},
+                           {kEchoMix, 20}, {kEchoSync, 10}, {kFeedback, 60}, {kCryptMix, 40}, {kMawDense, 100}, {kMawRegen, 75},
+                           {kMawNode, 1}, {kAbyss, 50}, {kPanMode, 1}, {kPanSync, 14}, {kPanDepth, 60}});
     }
 
     static mpc::PluginInfo makeInfo()
@@ -565,7 +647,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 300;         // 0.3.0
+        info.version      = 400;         // 0.4.0
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -580,14 +662,15 @@ private:
     kb::Chorus chorus_;
     kb::Echo echo_;
     kb::Crypt crypt_;
+    kb::Crypt hall_;   // the crypt behind the Maw (0.4.0)
     kb::Maw maw_;
     kb::Haunt haunt_;
     kb::AutoPan pan_;
     kb::Eye eye_;
     Targets sm_;
     float env_ = 0.0f, envAtk_ = 0.1f, envRel_ = 0.001f;
-    bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false, runCrypt_ = false, runMaw_ = false;
-    float engSm_ = 0.0f;
+    bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false, runCrypt_ = false, runMaw_ = false, runHall_ = false;
+    float engSm_ = 0.0f, hallSm_ = 0.0f, hauntOnSm_ = 1.0f;
     float echoHold_ = 0.0f, cryptHold_ = 0.0f, sendE_ = 0.0f, sendC_ = 0.0f;
 
     std::atomic<float> meter_[kNumReadouts];
