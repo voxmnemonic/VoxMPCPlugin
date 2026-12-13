@@ -30,6 +30,9 @@ constexpr int kCryptDecay = 8;
 constexpr int kCryptFrames = kCryptPre * kCryptDecay;
 constexpr int kHauntDepth = 6;                    // HAUNT: 5 modes x 6 depth steps
 constexpr int kHauntFrames = 5 * kHauntDepth;
+// 0.5.0 EYE augments (one strip per effect; Pan = 5 places x 4 strengths).
+constexpr int kAugFrames = 8;
+constexpr int kAugPanFrames = 20;
 constexpr int kOmenFrames = 64;
 
 // Omen events: first frame and length (frames 1..63).
@@ -39,7 +42,7 @@ constexpr Omen kOmens[6] = {{1, 12}, {13, 8}, {21, 10}, {31, 12}, {43, 10}, {53,
 // Plain values the views read (filled by the plugin from its parameters).
 struct ViewInputs
 {
-    float drive[3];        // 0..1 Velvet, Rust, Wire
+    float drive[3];        // 0..1 Velvet, Rust, Fuzz
     float dbl, detune;     // 0..1 of their ranges
     int   echoMode;        // 0..3
     float feedback;        // 0..1 of its range

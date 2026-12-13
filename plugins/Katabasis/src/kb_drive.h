@@ -1,7 +1,7 @@
-// Katabasis: the drive section. Three stages (Velvet, Rust, Wire) run inside one
+// Katabasis: the drive section. Three stages (Velvet, Rust, Fuzz) run inside one
 // 4x oversampled domain (two polyphase IIR halfband stages, ~-100 dB images) with
 // three routings. Every shaper is also antiderivative-antialiased (ADAA, first
-// order), so even Rust at full gain and Wire's wavefolder stay clean of the
+// order), so even Rust and Fuzz at full gain stay clean of the
 // inharmonic fizz that plain oversampling leaves behind. The dry voice is blended
 // in the same domain so the anti-alias filters never comb against the clean path,
 // and alignDry() gives the global Mix an identically filtered dry signal.
@@ -11,13 +11,6 @@
 #include <cmath>
 
 namespace kb {
-
-// Triangle wavefolder: |x| beyond 1 folds back; continuous for every x. Period 4.
-inline float fold(float x)
-{
-    const float w = x + 1.0f - 4.0f * std::floor(0.25f * (x + 1.0f));   // [0,4)
-    return 1.0f - std::fabs(w - 2.0f);
-}
 
 namespace shapes {
 
@@ -42,23 +35,27 @@ struct Rust
     double F(double x) const { return x >= 0.0 ? tp * tp * C(x / tp) : tn * tn * C(x / tn); }
 };
 
-// Wire: triangle wavefolder blended with a rectified fold (octave-up grit).
-struct Wire
+// Fuzz (0.5.0, replaces the Wire wavefolder): a two-stage silicon fuzz voiced for
+// vocals. Stage A is a soft algebraic clipper u/(1+|u|) (rounded, never brittle),
+// stage B a slightly biased tanh (a touch of even harmonics, like a mismatched pair).
+// Each is ADAA'd on its own; between them a low-pass smooths what A made.
+struct FuzzA
 {
-    double m = 0.0;   // 0 pure fold .. 0.5 half rectified
-    static double foldD(double u) { const double w = u + 1.0 - 4.0 * std::floor(0.25 * (u + 1.0)); return 1.0 - std::fabs(w - 2.0); }
-    static double G(double u)   // antiderivative of foldD with G(0) = 0 (periodic, period 4)
-    {
-        const double w = u + 1.0 - 4.0 * std::floor(0.25 * (u + 1.0));
-        return w < 2.0 ? 0.5 * (w - 1.0) * (w - 1.0) : 1.0 - 0.5 * (3.0 - w) * (3.0 - w);
-    }
-    double f(double x) const { return (1.0 - m) * foldD(0.7 * x) + m * foldD(0.7 * std::fabs(x)); }
-    double F(double x) const
-    {
-        const double a = G(0.7 * x) / 0.7;
-        const double r = (x >= 0.0 ? 1.0 : -1.0) * G(0.7 * std::fabs(x)) / 0.7;
-        return (1.0 - m) * a + m * r;
-    }
+    double f(double x) const { return x / (1.0 + std::fabs(x)); }
+    double F(double x) const { const double a = std::fabs(x); return a - std::log1p(a); }   // F(0) = 0, continuous
+};
+struct FuzzB
+{
+    double b = 0.12, tb = std::tanh(0.12);
+    static double lncosh(double u) { const double a = std::fabs(u); return a + std::log1p(std::exp(-2.0 * a)) - 0.69314718055994531; }
+    double f(double x) const { return std::tanh(x + b) - tb; }
+    double F(double x) const { return lncosh(x + b) - tb * x; }
+};
+// The two stages as one curve, for the make-up gain estimate only.
+struct FuzzChain
+{
+    FuzzA a; FuzzB bq;
+    double f(double x) const { return bq.f(2.5 * a.f(x)); }
 };
 
 } // namespace shapes
@@ -92,7 +89,7 @@ public:
         {
             os_[ch].reset(); dryOs_[ch].reset();
             for (int s = 0; s < 3; ++s) { toneLp_[ch][s].reset(); preHp_[ch][s].reset(); dc_[ch][s].reset(); }
-            band_[ch].reset(); vel_[ch].reset(); rust_[ch].reset(); wire_[ch].reset();
+            band_[ch].reset(); vel_[ch].reset(); rust_[ch].reset(); fuzzA_[ch].reset(); fuzzB_[ch].reset();
             gateEnv_[ch] = 0.0f;
         }
         for (int s = 0; s < 3; ++s) { wSm_[s] = wTarget_[s]; gSm_[s] = gTarget_[s]; mkSm_[s] = mkTarget_[s]; }
@@ -107,19 +104,16 @@ public:
         for (int s = 0; s < 3; ++s)
         {
             const float dr = clamp(d.drive[s], 0.0f, 1.0f);
-            gTarget_[s] = 1.0f + dr * dr * (s == 1 ? 60.0f : s == 0 ? 30.0f : 18.0f);   // Wire tops out lower: more folds only add fizz
+            gTarget_[s] = 1.0f + dr * dr * (s == 1 ? 60.0f : s == 0 ? 30.0f : 90.0f);   // Fuzz goes furthest
             wTarget_[s] = d.on[s] ? clamp(dr * 6.0f, 0.0f, 1.0f) : 0.0f;
         }
-        const double wm = 0.5 * clamp(d.drive[2], 0.0f, 1.0f);
-        for (int ch = 0; ch < 2; ++ch) wire_[ch].shape.m = wm;
         // Make-up: each stage's output RMS for a sine at a typical vocal peak
         // (measured through the stage's own curve, 32 points) is brought back to
         // the input's RMS, so turning a drive up changes the tone, not the level.
-        // Wire's input is first narrowed to its radio band, so it is driven from a
-        // lower level and given that energy back.
+        // Fuzz is driven after a 150 Hz high-pass, which takes some energy out first.
         mkTarget_[0] = makeup(vel_[0].shape, 0.25 * gTarget_[0], 0.3);
         mkTarget_[1] = makeup(rust_[0].shape, 0.25 * gTarget_[1], 0.3);
-        mkTarget_[2] = makeup(wire_[0].shape, 0.12 * 1.5 * gTarget_[2], 0.33);
+        mkTarget_[2] = makeup(shapes::FuzzChain(), 0.2 * gTarget_[2], 0.3);
         for (int ch = 0; ch < 2; ++ch)
         {
             // Velvet: tilt tone, a lowpass sweeping 1.5k..16k.
@@ -127,9 +121,11 @@ public:
             // Rust: pre highpass for a thinner fuzz, then a lowpass 900..9k.
             preHp_[ch][1].set(220.0f, srOs_);
             toneLp_[ch][1].set(900.0f * std::pow(10.0f, d.tone[1]), srOs_);
-            // Wire: radio band centre 500..2800 Hz.
-            band_[ch].set(500.0f * std::pow(5.6f, d.tone[2]), 0.9f, srOs_);
-            toneLp_[ch][2].set(4500.0f, srOs_);
+            // Fuzz: 150 Hz high-pass in (no mud, no boom on plosives), a 5 kHz smoother
+            // between the stages, and Tone as a low-pass 1.2k..9.5k after.
+            preHp_[ch][2].set(150.0f, srOs_);
+            band_[ch].set(5000.0f, 0.7f, srOs_);
+            toneLp_[ch][2].set(1200.0f * std::pow(7.9f, d.tone[2]), srOs_);
             for (int s = 0; s < 3; ++s) dc_[ch][s].set(12.0f, srOs_);
         }
         mixTarget_ = clamp(d.mix, 0.0f, 1.0f);
@@ -208,11 +204,12 @@ private:
                 y = dc_[ch][1].hp(y) * gate_[ch];
                 y = toneLp_[ch][1].lp(y);
                 break;
-            default:  // Wire: radio band, then fold / rectified fold
+            default:  // Fuzz: high-pass, soft clip, smooth, biased tanh, gate, tone
             {
-                float lp, bp, hp; band_[ch].tick(x, lp, bp, hp);
-                y = wire_[ch].process(bp * g * 1.5f);
-                y = dc_[ch][2].hp(y);
+                y = fuzzA_[ch].process(preHp_[ch][2].hp(x) * g);
+                float lp, bp, hp; band_[ch].tick(y, lp, bp, hp);
+                y = fuzzB_[ch].process(2.5f * lp);
+                y = dc_[ch][2].hp(y) * (0.35f + 0.65f * gate_[ch]);   // a softer gate than Rust: tails still sing
                 y = toneLp_[ch][2].lp(y);
                 break;
             }
@@ -263,7 +260,8 @@ private:
     Svf band_[2];
     Adaa1<shapes::Velvet> vel_[2];
     Adaa1<shapes::Rust> rust_[2];
-    Adaa1<shapes::Wire> wire_[2];
+    Adaa1<shapes::FuzzA> fuzzA_[2];
+    Adaa1<shapes::FuzzB> fuzzB_[2];
     float gateEnv_[2] = {0, 0}, gate_[2] = {0, 0}, gateAtk_ = 0.04f, gateRel_ = 0.0004f;
 };
 

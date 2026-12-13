@@ -14,7 +14,7 @@ def alias_db(y, f0):
     band=(fr>40)&(fr<20000)
     return 10*np.log10(Y[band&~harm].sum()/Y[band&harm].sum())
 base=['1=100','31=0','5=100']
-cases={'Velvet 100':['6=100'],'Rust 100':['6=0','9=100','10=100'],'Wire 100':['6=0','12=100'],'All series 70':['6=70','9=70','12=70','10=100','13=100']}
+cases={'Velvet 100':['6=100'],'Rust 100':['6=0','9=100','10=100'],'Fuzz 100':['6=0','12=100'],'All series 70':['6=70','9=70','12=70','10=100','13=100']}
 for name,p in cases.items():
     for f in [1000,3700,7300]:
         a=alias_db(run('old',f'sine{f}.raw',base+p),f); b=alias_db(run('new',f'sine{f}.raw',base+p),f)

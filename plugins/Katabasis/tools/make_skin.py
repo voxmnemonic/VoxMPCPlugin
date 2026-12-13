@@ -427,7 +427,7 @@ def wings_frames():
 VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 40, "View Echo": 24, "View Crypt": 32, "View Haunt": 30}
 OMEN_FRAMES = 64
 OMENS = [("moth", 1, 12), ("eyes", 13, 8), ("figure", 21, 10), ("whisper", 31, 12), ("hand", 43, 10), ("bird", 53, 11)]
-STAGES = ["VELVET", "RUST", "WIRE"]
+STAGES = ["VELVET", "RUST", "FUZZ"]
 STAGE_COL = [(P["red"], P["v"][5]), (P["ember"], (110, 38, 10)), (P["tear"][2], P["tear"][0])]
 MOUTHS = ["ONE MOUTH", "THREE MOUTHS", "FIVE MOUTHS", "SEVEN MOUTHS", "NINE MOUTHS"]
 ECHO_MODES = ["STRAIGHT", "PING-PONG", "SCATTER", "RISE"]
@@ -444,6 +444,8 @@ def check_views_header():
     want = {"View Drive": 3 * c["kDriveLevels"], "View Ghosts": c["kGhostDouble"] * c["kGhostDetune"], "View Echo": 4 * c["kEchoFb"],
             "View Crypt": c["kCryptPre"] * c["kCryptDecay"], "View Haunt": 5 * c["kHauntDepth"]}
     omens = [tuple(map(int, m)) for m in re.findall(r"\{(\d+), (\d+)\}", src.split("kOmens[6]")[1].split(";")[0])]
+    if c["kAugFrames"] != AUG_FRAMES or c["kAugPanFrames"] != AUG_PAN_FRAMES:
+        sys.exit("make_skin.py and src/kb_views.h disagree on the EYE augment frames")
     if want != VIEW_FRAMES or c["kOmenFrames"] != OMEN_FRAMES or omens != [(a, b) for _, a, b in OMENS]:
         sys.exit("make_skin.py and src/kb_views.h disagree on view frame layouts")
 
@@ -471,11 +473,6 @@ def finish(im):
     return scanlines(up(im, PX))
 
 
-def fold(x):
-    t = (x * 0.25 + 0.75) % 1.0
-    return 4 * abs(t - 0.5) - 1
-
-
 def stage_curve(s, x, d):
     g = 1 + 23 * d * d
     if s == 0:
@@ -483,7 +480,8 @@ def stage_curve(s, x, d):
     if s == 1:
         v = x * g
         return 0.6 * (1.6 * v / (1 + abs(1.6 * v))) if v > 0 else math.tanh(v)
-    return fold(0.7 * (1 + 7 * d * d) * x)   # fewer folds than the DSP so the picture stays readable
+    v = x * (1 + 40 * d * d)                  # Fuzz: soft clip into a biased tanh (kb_drive.h)
+    return math.tanh(2.5 * v / (1 + abs(v)) + 0.12) - math.tanh(0.12)
 
 
 def drive_frames():
@@ -537,7 +535,7 @@ def drive_frames():
                         put(im, x, yy, hi)
                 put(im, x, yo, hi)
                 prev = yo
-            if s == 2 and k >= 8:   # Wire throws sparks when pushed
+            if s == 2 and k >= 8:   # Fuzz throws sparks when pushed
                 rnd = random.Random(k)
                 for _ in range(k - 6):
                     put(im, rnd.randrange(x0, x1), rnd.randrange(9, 27), P["flash"])
@@ -555,7 +553,7 @@ def route_frames():
 
         def box(x, y0, s):
             d.rectangle([x, y0, x + 8, y0 + 8], fill=rgba(P["void"]), outline=rgba(STAGE_COL[s][0]))
-            text_px(im, x + 2, y0 + 1, "VRW"[s], rgba(P["bone"][3]))
+            text_px(im, x + 2, y0 + 1, "VRF"[s], rgba(P["bone"][3]))
 
         def hl(x0, x1, y):
             d.line([(x0, y), (x1, y)], fill=wire)
@@ -570,7 +568,7 @@ def route_frames():
             hl(14, 24, 13); vl(24, 5, 23); vl(70, 5, 23); hl(70, 81, 13)
             for s, y0 in enumerate((1, 10, 19)):
                 hl(24, 45, y0 + 4); box(46, y0, s); hl(55, 70, y0 + 4)
-        else:           # split: Velvet, then Rust and Wire side by side
+        else:           # split: Velvet, then Rust and Fuzz side by side
             hl(14, 21, 13); box(22, 9, 0); hl(31, 40, 13); vl(40, 8, 19); vl(70, 8, 19); hl(70, 81, 13)
             for s, y0 in ((1, 4), (2, 15)):
                 hl(40, 47, y0 + 4); box(48, y0, s); hl(57, 70, y0 + 4)
@@ -2121,6 +2119,156 @@ def haunt_legend(big):
         fine_text(big, 664, 172 + i * 20, line, P["bone"][2] if i < 2 else P["bone"][1])
 
 
+# --- 0.5.0: EYE augments, one small layer per effect --------------------------
+# Each follows a read-only param (90-95) = how much of that effect is heard right now
+# (its level x how far it is dialled in). Frame 0 is always empty.
+AUG_FRAMES, AUG_PAN_FRAMES = 8, 20
+
+
+def figure_half(y):
+    """Half-width of the EYE figure on row y (draw_figure's shape), or -1 above it."""
+    if y < FIG_TOP or y >= FIG_TOP + 70:
+        return -1
+    t = (y - FIG_TOP) / 70
+    return int(7 + 16 * t ** 0.8) if y > FIG_TOP + 6 else int(3 + (y - FIG_TOP))
+
+
+def aug_drive_frames():
+    """DRIVE: cracks in the stairs glow, more of them and hotter the more drive you hear."""
+    x0, y0, w, h = 112, 64, 96, 28
+    rnd = random.Random(77)
+    cracks = []
+    for _ in range(20):
+        k = rnd.randrange(0, 5)
+        sy = 68 + k * 5 + 2 - y0
+        half = 22 + k * 9
+        cx = rnd.randrange(160 - half + 3, 160 + half - 3) - x0
+        pts, x, y = [], cx, sy
+        for _ in range(rnd.randrange(3, 7)):
+            pts.append((x, y)); x += rnd.choice((-1, 1)); y += rnd.choice((-1, 0, 1)); y = max(sy - 2, min(sy + 2, y))
+        cracks.append(pts)
+    frames = []
+    for f in range(AUG_FRAMES):
+        im = blank(w, h)
+        n = f * 2
+        col = P["v"][6] if f < 3 else P["red"] if f < 6 else P["ember"]
+        for i, pts in enumerate(cracks[:n]):
+            for j, (x, y) in enumerate(pts):
+                if abs(x0 + x - 160) > figure_half(y0 + y):          # on the stone, not on his robe
+                    put(im, x, y, P["flame"] if f == 7 and j == len(pts) // 2 else col)
+        if f >= 5:                                     # a few sparks lifting off
+            for i in range((f - 4) * 3):
+                put(im, rnd.randrange(8, w - 8), rnd.randrange(0, 8), P["ember"] if i % 2 else P["flame"])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (x0 * PX, y0 * PX)
+
+
+def aug_ghost_frames():
+    """GHOSTS: two pale doubles stand behind the figure, clearer as the doubles get louder."""
+    x0, y0, w, h = 112, 22, 96, 50
+    frames = []
+    for f in range(AUG_FRAMES):
+        im = blank(w, h)
+        if f:
+            src = blank(w, h)
+            for side in (-1, 1):
+                hooded(src, 48 + side * 32, 2, 0.75, 1)
+            sp = src.load()
+            lv = 0.12 + 0.6 * f / 7
+            for y in range(h):
+                fh = figure_half(y0 + y)
+                for x in range(w):
+                    if sp[x, y][3] and abs(x0 + x - 160) > fh and dith(x, y, lv):
+                        put(im, x, y, sp[x, y][:3])
+            if f >= 4:                                 # their eyes catch the light
+                for side in (-1, 1):
+                    ex, ey = 48 + side * 32, 2 + int(15 * 0.75)
+                    put(im, ex - 3, ey, P["tear"][1 if f < 7 else 2]); put(im, ex + 3, ey, P["tear"][1 if f < 7 else 2])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (x0 * PX, y0 * PX)
+
+
+def aug_echo_frames():
+    """ECHO: rings go out from the figure's head, one more ring for each step of echo."""
+    x0, y0, w, h = 100, 6, 120, 24
+    cx, cy = 60, 18
+    frames = []
+    for f in range(AUG_FRAMES):
+        im = blank(w, h)
+        for k in range(f):
+            r = 14 + k * 6
+            col = P["tear"][1] if k < 2 else P["tear"][0] if k < 5 else P["v"][4]
+            for a in range(196, 345, 3 + k):
+                x = cx + r * math.cos(math.radians(a)); y = cy + r * 0.45 * math.sin(math.radians(a))
+                if dith(int(x), int(y), 1.0 - k * 0.1):
+                    put(im, x, y, col)
+        frames.append(scanlines(up(im, PX)))
+    return frames, (x0 * PX, y0 * PX)
+
+
+def aug_crypt_frames():
+    """CRYPT: cold mist climbs the stairs as the reverb tail grows."""
+    x0, y0, w, h = 104, 58, 112, 34
+    frames = []
+    for f in range(AUG_FRAMES):
+        im = blank(w, h)
+        top = h - f * 4
+        rnd = random.Random(12)
+        for y in range(max(0, top), h):
+            depth = (y - top) / max(1, h - top)
+            for x in range(w):
+                wave = math.sin(x * 0.21 + y * 0.5) * 0.5 + 0.5
+                edge = min(1.0, min(x, w - 1 - x) / 14.0)        # thins out at the sides
+                if rnd.random() < (0.06 + 0.3 * depth) * (0.4 + 0.6 * wave) * edge:
+                    put(im, x, y, P["static"][1] if depth < 0.5 else P["tear"][0])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (x0 * PX, y0 * PX)
+
+
+def aug_haunt_frames():
+    """HAUNT: motes circle the figure's head, more of them as the motion deepens."""
+    x0, y0, w, h = 138, 22, 44, 18
+    cx, cy = 22, 9
+    frames = []
+    for f in range(AUG_FRAMES):
+        im = blank(w, h)
+        for k in range(f):
+            a = 2 * math.pi * k / 7 + 0.4
+            x, y = cx + 17 * math.cos(a), cy + 6 * math.sin(a)
+            put(im, x, y, P["tear"][2] if f > 5 else P["tear"][1])
+            put(im, x - math.copysign(1, math.sin(a)), y, P["tear"][0])
+        frames.append(scanlines(up(im, PX)))
+    return frames, (x0 * PX, y0 * PX)
+
+
+def aug_pan_frames():
+    """PAN: two candles on the top step; the flame on the side the voice swings to burns up."""
+    x0, y0, w, h = 120, 52, 80, 17
+    cl, cr, base = 10, 70, 15
+    frames = []
+    for place in range(5):
+        for strength in range(4):
+            im = blank(w, h)
+            if strength:
+                lean = place - 2                      # -2 hard left .. +2 hard right
+                for side, cx in ((-1, cl), (1, cr)):
+                    for k in range(1, 4):
+                        put(im, cx, base - 3 + k, P["bone"][1])
+                    near = 1.0 - abs(side * 2 - lean) / 4.0     # 1 on the side it leans to
+                    size = int(round(strength * (0.4 + 1.2 * near)))
+                    for k in range(size + 1):
+                        put(im, cx + (lean // 2 if k else 0), base - 4 - k, P["flame"] if k == 0 else P["ember"] if k < 2 else P["red"])
+                    if size >= 3:
+                        put(im, cx - 1, base - 5, P["red"], 150); put(im, cx + 1, base - 5, P["red"], 150)
+            frames.append(scanlines(up(im, PX)))
+    return frames, (x0 * PX, y0 * PX)
+
+
+AUG_LAYERS = [("aug_crypt.png", aug_crypt_frames, "Eye Crypt"), ("aug_drive.png", aug_drive_frames, "Eye Drive"),
+              ("aug_ghosts.png", aug_ghost_frames, "Eye Ghosts"), ("aug_echo.png", aug_echo_frames, "Eye Echo"),
+              ("aug_haunt.png", aug_haunt_frames, "Eye Haunt"), ("aug_pan.png", aug_pan_frames, "Eye Pan")]
+
+
 # --- EYE omens (transparent; each strip draws only its own frames) ---------
 
 
@@ -2504,6 +2652,12 @@ def eye_layers(save, pid):
     layers = []
     film = lambda name, frames, origin, param: layers.append(film_entry(save, pid, name, frames, origin, param))
     f, o = wings_frames(); film("eye_wings.png", f, o, "Eye Width")
+    for name, fn, param in AUG_LAYERS:
+        f, o = fn()
+        n = AUG_PAN_FRAMES if param == "Eye Pan" else AUG_FRAMES
+        if len(f) != n:
+            sys.exit("%s: %d frames, expected %d" % (name, len(f), n))
+        film(name, f, o, param)
     f, o = wisp_frames(); film("eye_wisp.png", f, o, "Eye Pos")
     f, o = tears_frames(); film("eye_tears.png", f, o, "Eye Tail")
     f, o = eyes_frames(); film("eye_eyes.png", f, o, "Eye In L")
@@ -2631,7 +2785,7 @@ def page_chips(name, save, pid, defs):
         x, y, w, h = SUMMON_CHIP
         add("summon", candle_chip("SUMMONED", True, w, h), candle_chip("UNSUMMONED", False, w, h), SUMMON_PARAM[name], x, y)
     if name == "DRIVE":
-        for k, param in enumerate(("Velvet On", "Rust On", "Wire On")):
+        for k, param in enumerate(("Velvet On", "Rust On", "Fuzz On")):
             add("stage", chip("ON", True, 64, 32), chip("OFF", False, 64, 32), param, MARGIN_X + 10 + PITCH * k + 196, 98)
     if name == "CRYPT":
         add("engine", plain_chip("ENGINE MAW", 156, 36, P["red"], P["red"], P["bone"][3]),
@@ -2664,6 +2818,8 @@ def write_previews(previews, params):
                 "pan_arc": 6 / 7, "pan_shape": 0.25, "pan_blade": 2 / 11, "pan_rate": 3 / 7, "pan_sync": 0.0,
                 "maw_lips": 0.5, "maw_throat": 4 / 7, "maw_glow": 5 / 7, "maw_teeth": 5 / 7, "maw_node": 2 / 3,
                 "maw_lfo": 6 / 8, "maw_freeze": 0.0, "maw_sleep": 1.0, "maw_sync": 0.0,
+                "aug_drive": 5 / 7, "aug_ghosts": 4 / 7, "aug_echo": 4 / 7, "aug_crypt": 4 / 7, "aug_haunt": 5 / 7,
+                "aug_pan": 3 / 19,
                 "mm_shadow": 5 / 7, "mm_eyes": 5 / 7, "mm_tears": 3 / 7, "mm_hands": 3 / 7, "mm_veil": 1.0, "maw_abyss": 0.6}
         for L, pv in layers:
             if pv is None:

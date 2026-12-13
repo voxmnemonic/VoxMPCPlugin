@@ -1,4 +1,4 @@
-# Katabasis support guide (0.3.0; 0.4.0 changes in section 0)
+# Katabasis support guide (0.3.0; 0.4.0 and 0.5.0 changes in section 0)
 
 What Katabasis is made of, where each piece came from, how the code fits together, and what to check when
 something goes wrong. Written 2026-12-12 against the combined 0.3.0 code (PRs 1 to 5: the 0.1.0 plugin, the
@@ -10,7 +10,20 @@ catalog id `katabasis`, manufacturer VOXTECH, author Vox, MIT).
 
 ---
 
-## 0. What changed in 0.4.0 (UI round 5, 2026-12-13)
+## 0. What changed in 0.5.0 (2026-12-13)
+
+- **Fuzz replaces Wire** (params 12-14 keep their ids `wire_*`, display names now Fuzz / Fuzz Tone / Fuzz Lvl; 88
+  is Fuzz On). `shapes::FuzzA` (u/(1+|u|), F = |x| - log1p|x|) -> 5 kHz SVF low-pass -> `shapes::FuzzB` (tanh(x+0.12)
+  - tanh 0.12, F = ln cosh(x+0.12) - x tanh 0.12), each with first-order ADAA; 150 Hz high-pass before, soft gate
+  (0.35..1) and Tone low-pass 1.2..9.5 kHz after; gain 1 + 90 d^2; make-up from `FuzzChain`. Presets that used Wire
+  were re-voiced and re-levelled (all 31 within ~1.3 dB of dry offline).
+- **EYE augments**: params 90-95, written by the worker (`updateAugments()`), from per-block values the audio thread
+  stores: Drive = voice envelope x Drive Mix x the largest enabled stage drive; Ghosts / Echo / Crypt = followers on
+  their actual return signals; Haunt = voice x depth (mode on); Pan = voice x depth plus `pan_.position()`. -54..-6 dB
+  maps to 8 frames (Pan: 5 places x 4 strengths). Frame counts live in `kb_views.h` (`kAugFrames`, `kAugPanFrames`) and
+  must match `AUG_FRAMES` in make_skin.py (checked).
+
+## 0b. What changed in 0.4.0 (UI round 5, 2026-12-13)
 
 - **Summoned / Unsummoned**: params 81-86 (Drive On, Ghosts On, Echo On, Crypt On, Haunt On, Pan On, bool, default
   on). Drive: Drive Mix target 0. Ghosts: the doubler/chorus targets 0. Echo and Crypt: send and return scaled by a
@@ -64,11 +77,11 @@ input trim -> Low Cut (SDK biquad HP) -> DRIVE (Velvet / Rust / Wire, 4x oversam
    EYE meters the input and the final output for the visualizer
 ```
 
-### 2.1 Drive: Velvet, Rust, Wire (`src/kb_drive.h`)
+### 2.1 Drive: Velvet, Rust, Fuzz (`src/kb_drive.h`)
 
 **What it does.** Three distortion stages, each with Drive, Tone and Level. Route chooses how they connect:
-Series (Velvet into Rust into Wire), Parallel (all three side by side, averaged) or Split (Velvet first, then Rust
-and Wire in parallel). Drive Mix blends the distorted voice with the clean voice.
+Series (Velvet into Rust into Fuzz), Parallel (all three side by side, averaged) or Split (Velvet first, then Rust
+and Fuzz in parallel). Drive Mix blends the distorted voice with the clean voice.
 
 - **Velvet**: a warm "tube-like" saturation. The curve is `u / sqrt(1 + u^2)` (softer than tanh) with a bias added,
   so it bends the top and bottom of the wave differently. That adds even harmonics. A DC blocker removes the offset
@@ -76,9 +89,7 @@ and Wire in parallel). Drive Mix blends the distorted voice with the clean voice
 - **Rust**: a fuzz. A 220 Hz high-pass thins the input, then an asymmetric cubic clipper (a low ceiling on the
   positive half, a high one on the negative half, like a starved transistor). It has its own gate that follows the
   input level, so it is silent between phrases. Tone is a low-pass from 900 Hz to 9 kHz.
-- **Wire**: a radio or megaphone. A band-pass (centre 500 to 2800 Hz with Tone) narrows the voice, then a
-  triangle **wavefolder** (the wave folds back on itself instead of clipping), blended more and more with a
-  rectified fold (adds an octave-up grit) as Drive goes up.
+- **Fuzz** (0.5.0, replaced the Wire wavefolder): a two-stage silicon fuzz for vocals, see section 0.
 
 **Why it sounds clean when pushed.** Distortion creates harmonics above half the sample rate, which fold back as
 harsh, unrelated tones ("aliasing"). Two defences, both stacked:
@@ -89,7 +100,7 @@ harsh, unrelated tones ("aliasing"). Two defences, both stacked:
    coefficients, ~-100 dB), in `kb_dsp.h` (`Halfband`, `Oversampler4x`).
 2. **Antiderivative antialiasing (ADAA)**: instead of evaluating the curve `f(x)` at each sample, it evaluates the
    difference of its integral `F(x)` between samples, which acts like a gentle built-in low-pass on the distortion.
-   Each shape supplies `f` and `F` (`shapes::Velvet/Rust/Wire`), run in double precision (`Adaa1`).
+   Each shape supplies `f` and `F` (`shapes::Velvet/Rust/FuzzA/FuzzB`), run in double precision (`Adaa1`).
 
 Other details: each stage's output level is auto-compensated (`makeup()` measures the curve's RMS for a sine and
 scales back to the input RMS), so Drive changes tone, not loudness. A Route change dips the drive to dry for 8 ms,
@@ -320,7 +331,7 @@ plugins/Katabasis/
                        ceiling, the visualizer worker thread, PluginInfo (name, vendor, uid, version 300)
     kb_dsp.h           building blocks: OnePole, Svf (TPT filters), Line (delay with cubic reads), Drift,
                        Halfband/Oversampler4x, Adaa1, Hadamard 8/16, equal-power panGains
-    kb_drive.h         Drive: Velvet, Rust, Wire shapes, routing, make-up gain, alignDry()
+    kb_drive.h         Drive: Velvet, Rust, Fuzz shapes, routing, make-up gain, alignDry()
     kb_crypt.h         PitchShifter (used by Doubler, Abyss, Maw), Fdn16, Crypt
     kb_space.h         Doubler, Chorus, Echo, Haunt, Eye
     kb_maw.h           Maw (the second CRYPT engine)
@@ -373,9 +384,9 @@ and is joined in the destructor.
 | 9 | rust_drive | Rust | 0..100% (0) |
 | 10 | rust_tone | Rust Tone | 0..100% (50) |
 | 11 | rust_level | Rust Lvl | -24..+6 dB (0) |
-| 12 | wire_drive | Wire | 0..100% (0) |
-| 13 | wire_tone | Wire Tone | 0..100% (50) |
-| 14 | wire_level | Wire Lvl | -24..+6 dB (0) |
+| 12 | wire_drive | Fuzz | 0..100% (0) |
+| 13 | wire_tone | Fuzz Tone | 0..100% (50) |
+| 14 | wire_level | Fuzz Lvl | -24..+6 dB (0) |
 | 15 | dbl_amount | Double | 0..100% (0) |
 | 16 | dbl_detune | Detune | 0..30 ct (12) |
 | 17 | dbl_time | Dbl Time | 5..40 ms (18) |
@@ -430,9 +441,10 @@ and is joined in the destructor.
 | 79 | maw_lfo_rate | LFO Rate | 0.02..10 Hz, log (0.3) |
 | 80 | maw_move | Time Move | Blend, Glide, Jump (Blend) |
 | 81-86 | drive_on, ghosts_on, echo_on, crypt_on, haunt_on, pan_on | Drive On ... Pan On | bool (on): Summoned |
-| 87-89 | vel_on, rust_on, wire_on | Velvet On, Rust On, Wire On | bool (on): drive stage switches |
+| 87-89 | vel_on, rust_on, wire_on | Velvet On, Rust On, Fuzz On | bool (on): drive stage switches |
+| 90-95 | aug_drive ... aug_pan | Eye Drive ... Eye Pan | 0..1 read-only: EYE augments (0.5.0) |
 
-Engine (71) defaults to Maw since 0.4.0. All 90 are automatable (since PR 5; see troubleshooting). The read-only ones (48-65) are only ever written by the
+Engine (71) defaults to Maw since 0.4.0. All 96 are automatable (since PR 5; see troubleshooting). The read-only ones (48-65) are only ever written by the
 plugin. The numbers in the `enum P` at the top of `Katabasis.cpp` must match this order; new parameters go at the end.
 
 ### 4.4 Skin, TUI and view params
@@ -463,7 +475,7 @@ Built in `addPrograms()` in `Katabasis.cpp`: each starts from every parameter's 
 |---|---|---|
 | 0 | Velvet Ghost | the defaults: light Velvet, a little Crypt |
 | 1 | Descent | Velvet, doubles, echo, long dark Crypt with Abyss, slow Orbit |
-| 2 | Radio Seance | Wire radio band, scattered echo, Swarm |
+| 2 | Radio Seance | dark Fuzz over a 300 Hz low cut, scattered echo, Swarm |
 | 3 | Choir Of One | heavy doubles and chorus, bigger room, Breathe |
 | 4 | Stage Throw | dry-ish voice; Throw sends to echo and Crypt |
 | 5 | Broken Megaphone | all three drives split, high low cut |

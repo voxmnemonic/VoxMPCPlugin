@@ -2,7 +2,7 @@
 //
 // Signal flow (stereo in, stereo out):
 //
-//   input trim -> low cut -> DRIVE (Velvet / Rust / Wire, 4x oversampled + ADAA,
+//   input trim -> low cut -> DRIVE (Velvet / Rust / Fuzz, 4x oversampled + ADAA,
 //   Series | Parallel | Split, Drive Mix) = "the voice"
 //        |-> GHOSTS: Doubler (two detuned late copies L/R) + Chorus (3 taps)
 //        |-> ECHO   (send/return, Straight | Ping-Pong | Scatter | Rise, dark tape loop, duck)
@@ -41,7 +41,7 @@ namespace {
 enum P
 {
     kOutput = 0, kMix, kInput, kLowCut, kRoute, kDriveMix,
-    kVelDrive, kVelTone, kVelLevel, kRustDrive, kRustTone, kRustLevel, kWireDrive, kWireTone, kWireLevel,
+    kVelDrive, kVelTone, kVelLevel, kRustDrive, kRustTone, kRustLevel, kFuzzDrive, kFuzzTone, kFuzzLevel,
     kDouble, kDetune, kDblTime, kDblWidth,
     kChrMix, kChrRate, kChrDepth, kChrWidth,
     kEchoMix, kEchoSync, kEchoTime, kFeedback, kEchoTone, kWobble, kDuck, kEchoMode,
@@ -58,13 +58,16 @@ enum P
     // 0.3.0: MAW, the second CRYPT engine (appended; order is permanent).
     kEngine, kMawDense, kMawRegen, kMawTime, kMawSync, kMawTone, kMawNode, kMawLfo, kMawLfoRate, kMawMove,
     // 0.4.0: Summoned / Unsummoned (one per effect) and per-stage drive switches (appended; order is permanent).
-    kDriveOn, kGhostsOn, kEchoOn, kCryptOn, kHauntOn, kPanOn, kVelOn, kRustOn, kWireOn,
+    kDriveOn, kGhostsOn, kEchoOn, kCryptOn, kHauntOn, kPanOn, kVelOn, kRustOn, kFuzzOn,
+    // 0.5.0: read-only EYE augments, one per effect: how much of it you hear right now (kb_views.h).
+    kAugDrive, kAugGhosts, kAugEcho, kAugCrypt, kAugHaunt, kAugPan,
     kNumParams
 };
 constexpr int kFirstReadout = kEyeInL;
 constexpr int kNumReadouts = kEyeBand5 - kFirstReadout + 1;
 constexpr int kFirstView = kViewDrive;
 constexpr int kNumViews = kEyeOmen - kFirstView + 1;   // 5 page views + the omen
+constexpr int kNumAugs = kAugPan - kAugDrive + 1;
 
 inline float dbToGain(float db) { return std::pow(10.0f, db * 0.05f); }
 
@@ -88,9 +91,9 @@ public:
         addParam(floatParam("rust_drive", "Rust", 0.0f, 100.0f, 0.0f, "%", 0));
         addParam(floatParam("rust_tone", "Rust Tone", 0.0f, 100.0f, 50.0f, "%", 0));
         addParam(floatParam("rust_level", "Rust Lvl", -24.0f, 6.0f, 0.0f, "dB", 1));
-        addParam(floatParam("wire_drive", "Wire", 0.0f, 100.0f, 0.0f, "%", 0));
-        addParam(floatParam("wire_tone", "Wire Tone", 0.0f, 100.0f, 50.0f, "%", 0));
-        addParam(floatParam("wire_level", "Wire Lvl", -24.0f, 6.0f, 0.0f, "dB", 1));
+        addParam(floatParam("wire_drive", "Fuzz", 0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(floatParam("wire_tone", "Fuzz Tone", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(floatParam("wire_level", "Fuzz Lvl", -24.0f, 6.0f, 0.0f, "dB", 1));
         addParam(floatParam("dbl_amount", "Double", 0.0f, 100.0f, 0.0f, "%", 0));
         addParam(floatParam("dbl_detune", "Detune", 0.0f, 30.0f, 12.0f, "ct", 0));
         addParam(floatParam("dbl_time", "Dbl Time", 5.0f, 40.0f, 18.0f, "ms", 0));
@@ -189,11 +192,19 @@ public:
         addParam(boolParam("pan_on", "Pan On", true));
         addParam(boolParam("vel_on", "Velvet On", true));
         addParam(boolParam("rust_on", "Rust On", true));
-        addParam(boolParam("wire_on", "Wire On", true));
+        addParam(boolParam("wire_on", "Fuzz On", true));
+
+        static const char* const ag[kNumAugs][2] = {
+            {"aug_drive", "Eye Drive"}, {"aug_ghosts", "Eye Ghosts"}, {"aug_echo", "Eye Echo"},
+            {"aug_crypt", "Eye Crypt"}, {"aug_haunt", "Eye Haunt"}, {"aug_pan", "Eye Pan"}};
+        for (int i = 0; i < kNumAugs; ++i)
+            addParam(floatParam(ag[i][0], ag[i][1], 0.0f, 1.0f, 0.0f, "", 2));   // automatable, like the readouts
 
         addPrograms();
         for (int i = 0; i < kNumReadouts; ++i) { meter_[i].store(0.0f); told_[i] = -1; }
         for (int i = 0; i < kNumViews; ++i) toldView_[i] = -1;
+        for (int i = 0; i < kNumAugs; ++i) { aug_[i].store(0.0f); toldAug_[i] = -1; }
+        panPos_.store(0.0f);
         // The visualizer worker starts in prepare(), not here: a host that only
         // opens the plugin to read its name (a plugin scan) never gets a thread.
     }
@@ -234,6 +245,7 @@ public:
         echoOn_ = cryptOn_ = false;
         engSm_ = getInt(kEngine) == 1 ? 1.0f : 0.0f; runCrypt_ = runMaw_ = runHall_ = false;
         hallSm_ = 0.0f;
+        augEnv_[0] = augEnv_[1] = augEnv_[2] = 0.0f;
         hauntOnSm_ = getBool(kHauntOn) ? 1.0f : 0.0f;
     }
 
@@ -252,8 +264,8 @@ public:
         // Unsummoned drive = Drive Mix 0; a stage switched off fades its weight to 0 and
         // keeps its curve. The drive smooths both (~15 ms), so neither clicks.
         ds.route = getInt(kRoute); ds.mix = getBool(kDriveOn) ? get(kDriveMix) * 0.01f : 0.0f;
-        const int dIdx[3] = {kVelDrive, kRustDrive, kWireDrive};
-        const int onIdx[3] = {kVelOn, kRustOn, kWireOn};
+        const int dIdx[3] = {kVelDrive, kRustDrive, kFuzzDrive};
+        const int onIdx[3] = {kVelOn, kRustOn, kFuzzOn};
         for (int s = 0; s < 3; ++s)
         {
             ds.drive[s] = get(dIdx[s]) * 0.01f;
@@ -388,8 +400,9 @@ public:
                     haunt_.move(0, dl, dr);
                 }
                 if (sm_.chr > 1e-4f) haunt_.move(1, cl, cr);
-                outL += dl * sm_.dbl * 0.8f + cl * sm_.chr;
-                outR += dr * sm_.dbl * 0.8f + cr * sm_.chr;
+                const float gl = dl * sm_.dbl * 0.8f + cl * sm_.chr, gr = dr * sm_.dbl * 0.8f + cr * sm_.chr;
+                outL += gl; outR += gr;
+                follow(augEnv_[0], 0.5f * (std::fabs(gl) + std::fabs(gr)));
             }
 
             float el = 0.0f, er = 0.0f;
@@ -405,6 +418,7 @@ public:
                 el *= ret * duckGain; er *= ret * duckGain;
                 haunt_.move(2, el, er);
                 outL += el; outR += er;
+                follow(augEnv_[1], 0.5f * (std::fabs(el) + std::fabs(er)));
             }
             if (cryptOn_)
             {
@@ -437,6 +451,7 @@ public:
                 rl *= ret; rr *= ret;
                 haunt_.move(3, rl, rr);
                 outL += rl; outR += rr;
+                follow(augEnv_[2], 0.5f * (std::fabs(rl) + std::fabs(rr)));
             }
 
             // Global Mix against the raw input, run through the drive's own (linear)
@@ -455,6 +470,26 @@ public:
         // Publish the visualizer levels for the worker (plain relaxed atomics).
         if (eyeOn)
         {
+            // EYE augments: what each effect adds right now. Drive, Haunt and Pan follow the
+            // voice scaled by how much of the effect is dialled in; the returns follow their own output.
+            const float lv = env_;
+            float drv = 0.0f;
+            if (getBool(kDriveOn))
+            {
+                const int dI[3] = {kVelDrive, kRustDrive, kFuzzDrive}, oI[3] = {kVelOn, kRustOn, kFuzzOn};
+                for (int s = 0; s < 3; ++s)
+                    if (getBool(oI[s])) drv = std::max(drv, get(dI[s]) * 0.01f);
+                drv *= get(kDriveMix) * 0.01f;
+            }
+            const float hnt = getInt(kHauntMode) == 0 ? 0.0f : get(kHauntDepth) * 0.01f * hauntOnSm_;
+            const float pn = (getInt(kPanMode) == 0 || !getBool(kPanOn)) ? 0.0f : get(kPanDepth) * 0.01f;
+            aug_[0].store(lv * drv, std::memory_order_relaxed);
+            aug_[1].store(augEnv_[0], std::memory_order_relaxed);
+            aug_[2].store(echoOn_ ? augEnv_[1] : 0.0f, std::memory_order_relaxed);
+            aug_[3].store(cryptOn_ ? augEnv_[2] : 0.0f, std::memory_order_relaxed);
+            aug_[4].store(lv * hnt, std::memory_order_relaxed);
+            aug_[5].store(lv * pn, std::memory_order_relaxed);
+            panPos_.store(pan_.position(), std::memory_order_relaxed);
             for (int c = 0; c < 4; ++c) meter_[c].store(eye_.level(c), std::memory_order_relaxed);
             meter_[kEyePos - kFirstReadout].store(0.5f + 0.5f * mpc::clamp(0.6f * eye_.position() + 0.6f * haunt_.position(), -1.0f, 1.0f), std::memory_order_relaxed);
             meter_[kEyeWidth - kFirstReadout].store(mpc::clamp(eye_.width() * 2.5f, 0.0f, 1.0f), std::memory_order_relaxed);
@@ -510,6 +545,35 @@ private:
                 notifyHostParameterChanged(p);
             }
             updateViews(active && eyeOn);
+            updateAugments(active && eyeOn);
+        }
+    }
+
+    // EYE augments: 8 steps each (Pan: 5 places x 4 strengths), sent only on change.
+    void updateAugments(bool on)
+    {
+        for (int i = 0; i < kNumAugs; ++i)
+        {
+            const float raw = on ? aug_[i].load(std::memory_order_relaxed) : 0.0f;
+            const float db = 20.0f * std::log10(raw + 1e-6f);
+            const float lv = mpc::clamp((db + 54.0f) / 48.0f, 0.0f, 1.0f);   // -54 .. -6 dB
+            int frame, frames;
+            if (i == kNumAugs - 1)
+            {
+                const int strength = lv < 0.05f ? 0 : 1 + std::min(2, (int)(lv * 3.0f));
+                const float pos = on ? panPos_.load(std::memory_order_relaxed) : 0.0f;
+                const int place = std::min(4, std::max(0, (int)std::lround((pos + 1.0f) * 2.0f)));
+                frame = place * 4 + strength; frames = kb::kAugPanFrames;
+            }
+            else
+            {
+                frame = std::min(kb::kAugFrames - 1, (int)(lv * kb::kAugFrames));
+                frames = kb::kAugFrames;
+            }
+            if (frame == toldAug_[i]) continue;
+            toldAug_[i] = frame;
+            setNormalised(kAugDrive + i, std::min(1.0f, (frame + 0.001f) / (float)(frames - 1)));
+            notifyHostParameterChanged(kAugDrive + i);
         }
     }
     // Page pictures follow the knobs whether or not audio runs; omens need audio and the Eye.
@@ -518,7 +582,7 @@ private:
         kb::ViewInputs in;
         in.drive[0] = getBool(kVelOn) ? get(kVelDrive) * 0.01f : 0.0f;
         in.drive[1] = getBool(kRustOn) ? get(kRustDrive) * 0.01f : 0.0f;
-        in.drive[2] = getBool(kWireOn) ? get(kWireDrive) * 0.01f : 0.0f;
+        in.drive[2] = getBool(kFuzzOn) ? get(kFuzzDrive) * 0.01f : 0.0f;
         in.dbl = get(kDouble) * 0.01f; in.detune = get(kDetune) / 30.0f;
         in.echoMode = getInt(kEchoMode); in.feedback = get(kFeedback) / 95.0f;
         in.predelay = get(kPredelay) / 250.0f; in.decay = getNormalised(kDecay);
@@ -535,6 +599,8 @@ private:
             notifyHostParameterChanged(kFirstView + i);
         }
     }
+
+    void follow(float& e, float a) const { e += (a > e ? envAtk_ : envRel_) * (a - e); }
 
     static float display(int p, float raw)
     {
@@ -561,38 +627,38 @@ private:
         // Programs 1-17 were voiced on the Crypt engine (the default before 0.4.0) and ask for it.
         make("Descent", {{kEngine, 0}, {kVelDrive, 40}, {kDouble, 35}, {kChrMix, 20}, {kEchoMix, 25}, {kCryptMix, 35},
                          {kDecay, 7.0f}, {kDarkTail, 70}, {kAbyss, 35}, {kHauntMode, 1}, {kHauntRate, 0.08f}});
-        make("Radio Seance", {{kEngine, 0}, {kRoute, 0}, {kVelDrive, 20}, {kWireDrive, 65}, {kWireTone, 40}, {kDriveMix, 80},
+        make("Radio Seance", {{kEngine, 0}, {kRoute, 0}, {kLowCut, 300}, {kVelDrive, 20}, {kFuzzDrive, 45}, {kFuzzTone, 35}, {kDriveMix, 80},
                               {kEchoMix, 30}, {kEchoMode, 2}, {kEchoTone, 30}, {kCryptMix, 15}, {kHauntMode, 2}, {kHauntRate, 1.5f}});
         make("Choir Of One", {{kEngine, 0}, {kVelDrive, 15}, {kDouble, 70}, {kDetune, 16}, {kChrMix, 45}, {kChrDepth, 55},
                               {kCryptMix, 35}, {kSize, 80}, {kDecay, 5.0f}, {kHauntMode, 3}, {kHauntDepth, 70}});
         make("Stage Throw", {{kEngine, 0}, {kVelDrive, 25}, {kDouble, 20}, {kEchoMix, 0}, {kEchoSync, 1 + 7}, {kFeedback, 45},
                              {kCryptMix, 12}, {kThrowDest, 2}, {kHauntMode, 1}, {kHauntRate, 0.25f}});
-        make("Broken Megaphone", {{kEngine, 0}, {kRoute, 2}, {kVelDrive, 50}, {kRustDrive, 55}, {kWireDrive, 70}, {kDriveMix, 100},
-                                  {kLowCut, 250}, {kRustLevel, 2}, {kWireLevel, 2}, {kEchoMix, 20}, {kEchoMode, 0}, {kCryptMix, 10}});
+        make("Broken Megaphone", {{kEngine, 0}, {kRoute, 2}, {kVelDrive, 50}, {kRustDrive, 55}, {kFuzzDrive, 55}, {kDriveMix, 100},
+                                  {kLowCut, 250}, {kRustLevel, 2}, {kFuzzLevel, -1}, {kEchoMix, 20}, {kEchoMode, 0}, {kCryptMix, 10}});
         make("Abyss Hymn", {{kEngine, 0}, {kVelDrive, 10}, {kDouble, 40}, {kCryptMix, 55}, {kSize, 100}, {kDecay, 14.0f},
                             {kDarkTail, 100}, {kAbyss, 70}, {kDamping, 60}, {kHauntMode, 1}, {kHauntRate, 0.04f}});
         make("Clean Voice", {{kEngine, 0}, {kVelDrive, 0}, {kDriveMix, 0}, {kCryptMix, 0}});
         // Metal (sync values: 0 = Free, then 1 + the division index: 1/16 = 5, 1/8 = 8, 1/8D = 10, 1/4 = 11, 1/4D = 13, 1/2 = 14).
-        make("Black Throat", {{kEngine, 0}, {kOutput, -3.0f}, {kLowCut, 180}, {kRoute, 0}, {kVelDrive, 35}, {kRustDrive, 70}, {kRustTone, 60}, {kWireDrive, 45},
+        make("Black Throat", {{kEngine, 0}, {kOutput, -3.0f}, {kLowCut, 180}, {kRoute, 0}, {kVelDrive, 35}, {kRustDrive, 70}, {kRustTone, 60}, {kFuzzDrive, 40}, {kFuzzTone, 50},
                               {kDriveMix, 100}, {kDouble, 50}, {kDetune, 18}, {kDblTime, 22}, {kEchoMix, 15}, {kEchoSync, 8},
                               {kFeedback, 30}, {kEchoTone, 40}, {kCryptMix, 25}, {kSize, 80}, {kDecay, 4.5f}, {kDarkTail, 55}});
         make("Death Growl", {{kEngine, 0}, {kLowCut, 70}, {kRoute, 1}, {kVelDrive, 70}, {kVelTone, 35}, {kRustDrive, 45}, {kRustTone, 30},
                              {kDriveMix, 90}, {kDouble, 40}, {kDetune, 8}, {kDblTime, 26}, {kEchoMix, 0}, {kCryptMix, 18},
                              {kSize, 55}, {kDecay, 2.2f}, {kAbyss, 35}, {kDarkTail, 40}, {kThrowDest, 1}});
-        make("Hellfire Screams", {{kEngine, 0}, {kLowCut, 150}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 50}, {kWireDrive, 60}, {kWireTone, 60},
+        make("Hellfire Screams", {{kEngine, 0}, {kLowCut, 150}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 50}, {kFuzzDrive, 55}, {kFuzzTone, 55},
                                   {kDriveMix, 100}, {kDouble, 80}, {kDetune, 14}, {kDblWidth, 100}, {kChrMix, 15},
                                   {kEchoMix, 0}, {kEchoSync, 11}, {kFeedback, 50}, {kThrowDest, 0}, {kCryptMix, 18}, {kSize, 70}});
         make("Doom Sermon", {{kEngine, 0}, {kLowCut, 90}, {kVelDrive, 45}, {kVelTone, 40}, {kDriveMix, 80}, {kDouble, 30}, {kDetune, 10},
                              {kEchoMix, 25}, {kEchoSync, 13}, {kFeedback, 42}, {kEchoTone, 35}, {kWobble, 25},
                              {kCryptMix, 40}, {kSize, 90}, {kDecay, 8.0f}, {kDarkTail, 70}, {kDamping, 55}});
         // Industrial
-        make("Machine Prayer", {{kEngine, 0}, {kLowCut, 300}, {kRoute, 0}, {kRustDrive, 40}, {kWireDrive, 80}, {kWireTone, 70}, {kDriveMix, 100},
+        make("Machine Prayer", {{kOutput, -1.5f}, {kEngine, 0}, {kLowCut, 300}, {kRoute, 0}, {kRustDrive, 40}, {kFuzzDrive, 70}, {kFuzzTone, 60}, {kDriveMix, 100},
                                 {kEchoMix, 30}, {kEchoMode, 2}, {kEchoSync, 5}, {kFeedback, 50}, {kEchoTone, 60},
                                 {kCryptMix, 10}, {kSize, 20}, {kDecay, 1.0f}, {kHauntMode, 4}, {kHauntRate, 4.0f}, {kHauntDepth, 60}});
-        make("Rust Belt PA", {{kEngine, 0}, {kLowCut, 420}, {kRoute, 2}, {kVelDrive, 30}, {kRustDrive, 75}, {kRustTone, 70}, {kWireDrive, 45},
+        make("Rust Belt PA", {{kEngine, 0}, {kLowCut, 420}, {kRoute, 2}, {kVelDrive, 30}, {kRustDrive, 75}, {kRustTone, 70}, {kFuzzDrive, 40},
                               {kDriveMix, 100}, {kEchoMix, 20}, {kEchoMode, 0}, {kEchoSync, 8}, {kFeedback, 25},
                               {kCryptMix, 12}, {kSize, 25}, {kDecay, 0.9f}, {kDamping, 70}});
-        make("Static Liturgy", {{kEngine, 0}, {kLowCut, 200}, {kWireDrive, 90}, {kWireTone, 55}, {kDriveMix, 60}, {kDouble, 25},
+        make("Static Liturgy", {{kEngine, 0}, {kLowCut, 200}, {kFuzzDrive, 75}, {kFuzzTone, 45}, {kDriveMix, 60}, {kDouble, 25},
                                 {kChrMix, 30}, {kChrRate, 2.5f}, {kChrDepth, 70}, {kEchoMix, 25}, {kEchoMode, 1}, {kEchoSync, 7},
                                 {kFeedback, 45}, {kWobble, 40}, {kCryptMix, 15}, {kHauntMode, 2}, {kHauntRate, 1.5f}, {kHauntDepth, 70}});
         // Ambient, reverb-heavy
@@ -614,29 +680,29 @@ private:
         make("Falling Choir", {{kDouble, 45}, {kChrMix, 25}, {kCryptMix, 50}, {kEngine, 1}, {kMawDense, 95}, {kMawRegen, 57},
                                {kMawTime, 450}, {kMawTone, -55}, {kMawNode, 2}, {kMawLfo, 40}, {kMawLfoRate, 0.15f}, {kPredelay, 60}});
         // 0.4.0: ten heavily distorted voices, all on the Maw engine (programs 21-30).
-        make("Furnace Mouth", {{kOutput, -3.5f}, {kLowCut, 150}, {kRoute, 0}, {kVelDrive, 80}, {kRustDrive, 70}, {kWireDrive, 30}, {kDriveMix, 100},
+        make("Furnace Mouth", {{kOutput, -2.0f}, {kLowCut, 150}, {kRoute, 0}, {kVelDrive, 80}, {kRustDrive, 70}, {kFuzzDrive, 50}, {kDriveMix, 100},
                                {kDouble, 30}, {kCryptMix, 25}, {kMawDense, 70}, {kMawRegen, 50}, {kMawTime, 180}, {kMawNode, 1}, {kDarkTail, 40}});
-        make("Bone Saw", {{kOutput, 1.5f}, {kLowCut, 300}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 90}, {kRustTone, 75}, {kWireDrive, 70}, {kWireTone, 65},
+        make("Bone Saw", {{kOutput, -1.0f}, {kLowCut, 300}, {kRoute, 2}, {kVelDrive, 40}, {kRustDrive, 90}, {kRustTone, 75}, {kFuzzDrive, 75}, {kFuzzTone, 60},
                           {kDriveMix, 100}, {kEchoMix, 20}, {kEchoSync, 5}, {kFeedback, 40}, {kEchoMode, 0}, {kCryptMix, 12},
                           {kHauntMode, 4}, {kHauntRate, 6.0f}, {kHauntDepth, 50}});
         make("Throat Of Nails", {{kLowCut, 100}, {kRoute, 1}, {kVelDrive, 90}, {kVelTone, 30}, {kRustDrive, 85}, {kDriveMix, 100},
                                  {kDouble, 60}, {kDetune, 20}, {kCryptMix, 20}, {kMawDense, 90}, {kMawRegen, 45}, {kMawTime, 90}, {kMawNode, 1}});
-        make("Siren Of Rust", {{kOutput, -1.5f}, {kLowCut, 400}, {kRoute, 0}, {kRustDrive, 60}, {kWireDrive, 95}, {kDriveMix, 100}, {kEchoMix, 30},
+        make("Siren Of Rust", {{kOutput, -1.5f}, {kLowCut, 400}, {kRoute, 0}, {kRustDrive, 60}, {kFuzzDrive, 90}, {kFuzzTone, 50}, {kDriveMix, 100}, {kEchoMix, 30},
                                {kEchoMode, 1}, {kEchoSync, 8}, {kFeedback, 55}, {kWobble, 35}, {kCryptMix, 15}});
-        make("Grave Choir Fuzz", {{kOutput, -1.5f}, {kVelDrive, 70}, {kRustDrive, 75}, {kDriveMix, 100}, {kDouble, 85}, {kDetune, 22}, {kChrMix, 30},
+        make("Grave Choir Fuzz", {{kOutput, -1.5f}, {kVelDrive, 70}, {kFuzzDrive, 60}, {kFuzzTone, 45}, {kRustDrive, 75}, {kDriveMix, 100}, {kDouble, 85}, {kDetune, 22}, {kChrMix, 30},
                                   {kCryptMix, 40}, {kMawDense, 95}, {kMawRegen, 55}, {kMawTime, 400}, {kMawTone, -40}, {kMawNode, 2}, {kDarkTail, 60}});
-        make("Meat Hook PA", {{kOutput, 1.5f}, {kLowCut, 450}, {kRoute, 2}, {kVelDrive, 60}, {kRustDrive, 80}, {kWireDrive, 80}, {kDriveMix, 100},
+        make("Meat Hook PA", {{kOutput, -0.5f}, {kLowCut, 450}, {kRoute, 2}, {kVelDrive, 60}, {kRustDrive, 80}, {kFuzzDrive, 80}, {kFuzzTone, 55}, {kDriveMix, 100},
                               {kEchoMix, 15}, {kEchoMode, 0}, {kEchoSync, 8}, {kFeedback, 30}, {kCryptMix, 10}, {kDarkTail, 10}});
-        make("Sermon In Static", {{kOutput, -2.5f}, {kLowCut, 200}, {kRoute, 0}, {kVelDrive, 75}, {kRustDrive, 50}, {kWireDrive, 85}, {kWireTone, 30},
+        make("Sermon In Static", {{kOutput, -2.5f}, {kLowCut, 200}, {kRoute, 0}, {kVelDrive, 75}, {kRustDrive, 50}, {kFuzzDrive, 85}, {kFuzzTone, 40},
                                   {kDriveMix, 100}, {kChrMix, 40}, {kChrRate, 3.0f}, {kChrDepth, 80}, {kEchoMix, 25}, {kEchoMode, 2},
                                   {kCryptMix, 20}, {kMawNode, 3}, {kHauntMode, 2}, {kHauntRate, 2.0f}, {kHauntDepth, 60}});
-        make("Blackened Wail", {{kRoute, 1}, {kVelDrive, 85}, {kRustDrive, 60}, {kWireDrive, 50}, {kDriveMix, 95}, {kDouble, 50},
+        make("Blackened Wail", {{kOutput, -1.0f}, {kRoute, 1}, {kVelDrive, 85}, {kRustDrive, 60}, {kFuzzDrive, 55}, {kDriveMix, 95}, {kDouble, 50},
                                 {kEchoMix, 30}, {kEchoSync, 13}, {kFeedback, 50}, {kEchoTone, 30}, {kCryptMix, 45}, {kMawDense, 80},
                                 {kMawRegen, 65}, {kMawTime, 500}, {kMawTone, -60}, {kMawLfo, -40}, {kDarkTail, 80}});
         make("Iron Lung", {{kLowCut, 200}, {kRoute, 0}, {kVelDrive, 50}, {kRustDrive, 100}, {kRustTone, 40}, {kDriveMix, 100},
                            {kCryptMix, 20}, {kMawRegen, 70}, {kMawSync, 5}, {kMawMove, 2}, {kMawNode, 1},
                            {kHauntMode, 3}, {kHauntDepth, 80}});
-        make("Hellmouth", {{kRoute, 0}, {kVelDrive, 90}, {kRustDrive, 90}, {kWireDrive, 60}, {kDriveMix, 100}, {kDouble, 40},
+        make("Hellmouth", {{kOutput, -1.5f}, {kRoute, 0}, {kVelDrive, 90}, {kRustDrive, 90}, {kFuzzDrive, 70}, {kDriveMix, 100}, {kDouble, 40},
                            {kEchoMix, 20}, {kEchoSync, 10}, {kFeedback, 60}, {kCryptMix, 40}, {kMawDense, 100}, {kMawRegen, 75},
                            {kMawNode, 1}, {kAbyss, 50}, {kPanMode, 1}, {kPanSync, 14}, {kPanDepth, 60}});
     }
@@ -647,7 +713,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 400;         // 0.4.0
+        info.version      = 500;         // 0.5.0
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -676,6 +742,10 @@ private:
     std::atomic<float> meter_[kNumReadouts];
     int told_[kNumReadouts];
     int toldView_[kNumViews];
+    std::atomic<float> aug_[kNumAugs];
+    std::atomic<float> panPos_;
+    int toldAug_[kNumAugs];
+    float augEnv_[3] = {0, 0, 0};   // ghosts, echo, crypt return followers (audio thread)
     kb::Views views_;
     std::atomic<uint32_t> processing_{0};
     std::atomic<bool> running_{true};

@@ -38,7 +38,7 @@
           "widget": "knob"
         },
         {
-          "param": "Wire",
+          "param": "Fuzz",
           "widget": "knob"
         },
         {
@@ -54,7 +54,7 @@
           "widget": "knob"
         },
         {
-          "param": "Wire Tone",
+          "param": "Fuzz Tone",
           "widget": "knob"
         },
         {
@@ -70,7 +70,7 @@
           "widget": "knob"
         },
         {
-          "param": "Wire Lvl",
+          "param": "Fuzz Lvl",
           "widget": "knob"
         },
         {

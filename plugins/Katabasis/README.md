@@ -9,7 +9,7 @@ scanlines, fire and blue tear light.
 
 ![pages](docs/preview/all-pages.png)
 
-**Status: 0.4.0 (Crypt and Maw on one CRYPT page, Summoned / Unsummoned switches, ten heavy presets; 0.3.0 added the MAW engine, 0.2.0 AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 to 0.4.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
+**Status: 0.5.0 (a vocal Fuzz replaces the Wire wavefolder; each effect now marks the EYE page; 0.4.0 put Crypt and Maw on one page and added Summoned / Unsummoned; 0.3.0 the MAW engine, 0.2.0 AUTO PAN). 0.1.0 loads on Vox's MPC Live III (2026-12-11); sound, pages and EYE not yet checked there; 0.2.0 to 0.5.0 not yet on the device.** Builds clean (0 errors, 0 warnings) and passes the SDK's host simulator.
 The sound was checked offline with a synthetic voice and test signals (aliasing, reverb decay and echo density, 60 s
 stability runs, clicks when switching things); see "Sound engine" below for the numbers.
 See "Check on the device" below for what is still to check. For maintainers, [docs/SUPPORT.md](docs/SUPPORT.md)
@@ -18,7 +18,7 @@ explains every DSP block, where it came from, the code map and troubleshooting.
 ## Signal flow
 
 ```
-input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Series | Parallel | Split; Drive Mix)
+input trim -> low cut -> DRIVE: Velvet / Rust / Fuzz (4x oversampled + ADAA; Series | Parallel | Split; Drive Mix)
                          = the voice
    voice --> GHOSTS: Doubler (two wandering "second takes", L and R) + Chorus (three taps, L C R, BBD-style band)
    voice --> ECHO  (send/return; Straight | Ping-Pong | Scatter | Rise; dark tape loop that blurs each repeat; ducks)
@@ -34,7 +34,12 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Ser
 
 - **Velvet**: warm biased sigmoid saturation (even harmonics, a softer knee than tanh), tone from dark to open.
 - **Rust**: asymmetric fuzz with a built-in gate, so it is silent between phrases.
-- **Wire**: a radio/megaphone band (500 to 2800 Hz centre) into a wavefolder blended with a rectified fold.
+- **Fuzz** (0.5.0; replaced the Wire wavefolder): a two-stage silicon fuzz voiced for vocals. A 150 Hz high-pass
+  first (no mud, no boom on plosives), a rounded soft clipper, a 5 kHz smoother, then a slightly biased tanh (a touch
+  of even harmonics). Gain runs up to about 91x, so it goes from a light hair on the voice to a wall of fuzz; Fuzz
+  Tone is a low-pass from 1.2 to 9.5 kHz. A soft gate (down to 35%, not to silence like Rust) keeps the hiss down
+  between phrases while tails still sing. Offline its level stays within 0.4 dB from 20 to 100 and aliasing stays
+  64 to 99 dB under the harmonics.
 - **Dark Tail**: feeds the room into a second, longer, darker and slower network. More Dark Tail means a longer,
   lower, murkier tail while the early reflections stay clear. **Abyss** adds an octave-down shadow of the voice
   to that tail only, and lets the tail fall through the octave shifter again, so it keeps descending until it
@@ -69,7 +74,7 @@ input trim -> low cut -> DRIVE: Velvet / Rust / Wire (4x oversampled + ADAA; Ser
 How each part is built, and what was measured (offline at 44.1 kHz against the 0.1.0 engine, with `tools/soundcheck/run.sh`):
 
 - **Drive**: all three stages run at 4x the sample rate through polyphase IIR halfband filters (images and aliases
-  down ~100 to 140 dB), and every curve is antiderivative-antialiased, so even Rust's hard fuzz and Wire's folder stay
+  down ~100 to 140 dB), and every curve is antiderivative-antialiased, so even Rust's hard fuzz and the Fuzz stay
   free of the inharmonic "fizz" cheap distortion has. Aliased energy relative to the wanted harmonics, sine at full
   drive: Velvet -67 to -92 dB (was -23 to -80), Rust -52 to -87 dB (was -19 to -54), Wire -72 to -85 dB (was -24 to
   -30), all three in series -64 to -74 dB (was -18 to -29). Each stage holds its level as you turn it up (it changes
@@ -108,7 +113,7 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
 | Tab | Controls |
 |---|---|
 | EYE | The visualizer and its omens; Input, Mix, Output, Throw (a row under the scene); six on/off switches, one per effect (DRIVE, GHOSTS, ECHO on the left; CRYPT, HAUNT, PAN on the right) |
-| DRIVE | Velvet, Rust, Wire (drive, tone, level each, and an ON/OFF switch beside each drive knob); Route, Drive Mix, Low Cut |
+| DRIVE | Velvet, Rust, Fuzz (drive, tone, level each, and an ON/OFF switch beside each drive knob); Route, Drive Mix, Low Cut |
 | GHOSTS | Doubler (amount, detune, time, width); Chorus (mix, rate, depth, width) |
 | ECHO | Echo mix, sync, time, feedback; tone, wobble, duck, mode |
 | CRYPT | Crypt and Maw on one page, Maw first. Q-Link columns: Dense, Regen, Maw Time, Maw Sync; Maw Tone, Node, Time Move, Abyss; Maw LFO, LFO Rate, Dark Tail, Decay; Crypt (mix). Engine (MAW / CRYPT) and Freeze are buttons over the picture. Size, Predelay, Damping, Crypt Mod and Crypt Width keep their values (presets set them) but are no longer on a page |
@@ -125,7 +130,7 @@ Each effect page has a small picture that redraws as you turn its knobs:
 
 | Page | Picture | Follows |
 |---|---|---|
-| DRIVE | A transfer curve and the waveform it makes, in the stage's colour (Velvet red, Rust orange, Wire blue, which throws sparks when pushed); beside it the route as a wiring diagram | the drive knob you touched last (12 steps each); Route |
+| DRIVE | A transfer curve and the waveform it makes, in the stage's colour (Velvet red, Rust orange, Fuzz blue, which throws sparks when pushed); beside it the route as a wiring diagram | the drive knob you touched last (12 steps each); Route |
 | GHOSTS | The hooded figures with small blue eyes. As Double rises more of them appear, their heads tip back and a fanged mouth tears open under each chin, wider and wider, drooling at the top ("ONE MOUTH" ... "THEY ARE ALL SINGING"). Detune makes them worse: eyes that burn, bloody teeth, small bloody tongues ("THEY ARE HUNGRY"). Blue breath drifts over them with Chorus | Double (10 steps) x Detune (4 steps); Chorus |
 | ECHO | A velvet hallway with a checker floor. Each repeat is a figure further down the hall, placed by the mode (single file, wall to wall, scattered, rising), with a count ("6 RETURNS"). The hall darkens as Echo goes down, the light on the floor turns from dying red to cold white with Echo Tone, the bulb swings with Wobble, a wall clock's pendulum lengthens with Echo Time (a brass plate shows the division when synced), and a figure at the front hushes you as Duck rises | Echo Mode x Feedback; Echo, Echo Tone, Wobble, Echo Time, Echo Sync, Duck |
 | CRYPT | The Magic Maker (the EYE page's hooded figure, drawn small) stands at the edge of a mouth in the crypt floor. Dense adds rings of teeth down the throat (more repeats, thicker smear), Regen lights his eyes and a coal in the throat that spills over the lips past 75% (feedback past unity), Maw Time deepens the throat spiral, Maw Tone bruises or pales the lips, Node adds sparks (Grit), drips (Fall) or rising motes (Rise), Maw LFO a ragged or rippling ring, LFO Rate blurs his hands, Dark Tail spreads smoke from behind him with eyes in it, Decay lengthens his blue tears, Abyss opens eyes at the bottom of the throat, Freeze frosts the lips, less Crypt sinks it all into the dark; with Engine on CRYPT the mouth is stitched shut ("ASLEEP"); a brass plate shows the Maw Sync division | every CRYPT-page knob |
@@ -142,6 +147,14 @@ twice in a row, about 1.5 s each): a moth, red eyes opening in the dark, a pale 
 "LOOK BACK"), a hand rising from the fire, a blue bird crossing. They are frames of one read-only parameter (65).
 
 ### The EYE visualizer
+
+**Effect marks (0.5.0).** Each effect leaves its own small mark on the EYE scene, and it grows with how much of that
+effect you can hear right now (its level x how far it is turned up), so a dry voice leaves the scene as it was:
+DRIVE makes cracks in the stairs glow, hotter and with sparks when pushed; GHOSTS brings two pale doubles out behind
+the figure (their eyes catch the light at the top); ECHO sends rings out from its head, one more per step; CRYPT
+lets cold mist climb the stairs as the tail grows; HAUNT circles its head with motes; PAN lights two candles on the
+top step, the one on the side the voice swings to burning up. Each is an 8-frame strip (Pan 5 places x 4 strengths)
+on read-only params 90-95, reported with the readouts at ~15 Hz.
 
 A hooded figure stands on a stair that goes down into fire. Its eyes flare with the input level, blue tears run
 longer as the reverb tail grows, five flame columns are the spectrum (160, 420, 1100, 2800, 7000 Hz), a blue wisp
@@ -172,7 +185,7 @@ The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT 
 | 5 | Drive Mix | 25 | Echo Time (20..2000 ms, Free) | 45 | Throw |
 | 6-8 | Velvet, Velvet Tone, Velvet Lvl | 26 | Feedback (0..95%) | 46 | Throw To (Echo, Crypt, Both) |
 | 9-11 | Rust, Rust Tone, Rust Lvl | 27 | Echo Tone | 47 | Eye |
-| 12-14 | Wire, Wire Tone, Wire Lvl | 28 | Wobble | 48-51 | Eye In L/R, Eye Out L/R (read-only) |
+| 12-14 | Fuzz, Fuzz Tone, Fuzz Lvl (were Wire; ids wire_*) | 28 | Wobble | 48-51 | Eye In L/R, Eye Out L/R (read-only) |
 | 15 | Double | 29 | Duck | 52-54 | Eye Pos, Eye Width, Eye Tail (read-only) |
 | 16 | Detune (0..30 ct) | 30 | Echo Mode (Straight, Ping-Pong, Scatter, Rise) | 55-59 | Eye Band 1-5 (read-only) |
 | 17 | Dbl Time (5..40 ms) | 31 | Crypt (mix) | 60-64 | View Drive, Ghosts, Echo, Crypt, Haunt (read-only) |
@@ -192,19 +205,20 @@ The EYE parts are small and only move with sound. Turn **Eye** off on the HAUNT 
 | | | | | 79 | LFO Rate (0.02..10 Hz) |
 | | | | | 80 | Time Move (Blend, Glide, Jump) |
 | | | | | 81-86 | Drive On, Ghosts On, Echo On, Crypt On, Haunt On, Pan On (Summoned; default on) |
-| | | | | 87-89 | Velvet On, Rust On, Wire On (stage switches; default on) |
+| | | | | 87-89 | Velvet On, Rust On, Fuzz On (stage switches; default on) |
+| | | | | 90-95 | Eye Drive, Eye Ghosts, Eye Echo, Eye Crypt, Eye Haunt, Eye Pan (read-only EYE augments) |
 
 Engine's default changed from Crypt to Maw in 0.4.0 (no project made with a released version exists yet); programs
 1-17 ask for the Crypt engine, the others use the Maw.
 
 Programs: Velvet Ghost (default), Descent, Radio Seance, Choir Of One, Stage Throw, Broken Megaphone, Abyss Hymn, Clean Voice,
 then (added in the UI round 3, voiced on the rebuilt engine):
-- Metal: **Black Throat** (black-metal rasp: Rust and Wire in series, wide doubles, short dark room), **Death Growl**
+- Metal: **Black Throat** (black-metal rasp: Rust and Fuzz in series, wide doubles, short dark room), **Death Growl**
   (thick Velvet and Rust in parallel, tight doubles, a little Abyss under it; Throw goes to the Crypt),
   **Hellfire Screams** (all three stages split, wide doubles; Throw for a quarter-note echo), **Doom Sermon** (warm
   drive, dotted-quarter tape echo, a big dark hall).
-- Industrial: **Machine Prayer** (folded Wire, scattered 1/16 echoes, Flicker), **Rust Belt PA** (megaphone band-pass,
-  slap echo, small room), **Static Liturgy** (Wire fold with a fast chorus, ping-pong echo, Swarm).
+- Industrial: **Machine Prayer** (hot Fuzz, scattered 1/16 echoes, Flicker), **Rust Belt PA** (megaphone band-pass,
+  slap echo, small room), **Static Liturgy** (Fuzz with a fast chorus, ping-pong echo, Swarm).
 - Ambient: **Drowned Cathedral** (16 s hall, ping-pong echo, Breathe), **Below The Choir** (Dark Tail and Abyss at the
   top, Rise echo), **Endless Night** (20 s tail with long half-note echoes, slow Orbit; hit Freeze on a held note).
 
@@ -212,10 +226,10 @@ Offline with a synthetic voice every program stays within about 2 dB of the dry 
 5 to 7% of a Xeon core. They were voiced by measurement, not by ear: tweak and re-save on the MPC.
 Then for the Maw (0.3.0, programs 18-20): Hungry Dark, Gutter Bloom, Falling Choir.
 Then ten heavily distorted voices on the Maw (0.4.0, programs 21-30): **Furnace Mouth** (Velvet and Rust in series into
-a gritty Maw), **Bone Saw** (split Rust and Wire, 1/16 slap, Flicker), **Throat Of Nails** (parallel Velvet and Rust,
-wide doubles, a dense short Maw), **Siren Of Rust** (Wire at the top, ping-pong 1/8 tape), **Grave Choir Fuzz** (fuzz
+a gritty Maw), **Bone Saw** (split Rust and Fuzz, 1/16 slap, Flicker), **Throat Of Nails** (parallel Velvet and Rust,
+wide doubles, a dense short Maw), **Siren Of Rust** (Fuzz near the top, ping-pong 1/8 tape), **Grave Choir Fuzz** (fuzz
 choir of doubles into a falling Maw), **Meat Hook PA** (all three stages split through a megaphone band), **Sermon In
-Static** (fast-chorused Wire, scattered echoes, Swarm, rising Maw), **Blackened Wail** (dotted-quarter echoes into a
+Static** (fast-chorused Fuzz, scattered echoes, Swarm, rising Maw), **Blackened Wail** (dotted-quarter echoes into a
 long dark Maw with a deep crypt behind it), **Iron Lung** (Rust at 100 with a breathing Haunt and a synced Maw that
 jumps), **Hellmouth** (everything pushed: Maw regen past unity with Grit, Abyss, a half-note auto pan). Offline they
 land within about 1 dB of the dry level (six have their Output trimmed to get there), peaks below -2 dBFS, 8 to 12% of a
