@@ -1,65 +1,99 @@
-# VoxMPCPlugin: MPC Live III plugins by VOXTECH
+# VOXTECH plugins for the Akai MPC
 
-Workspace for building our own external plugin for an **Akai MPC Live III** (Gen2, 64-bit ARM).
-Working rules for Claude threads are in [CLAUDE.md](CLAUDE.md). Licence: MIT (see [LICENSE](LICENSE)).
+Free, open-source effects for the standalone **Akai MPC** (made on an MPC Live III, MPC OS 3.10.1+), by Vox.
+
+## Katabasis
+
+**A dark vocal effect for singing and screaming live.** Three kinds of distortion, ghostly doubles, a tape echo, a
+reverb whose tail sinks darker and lower as it fades, and tools to throw your voice around the room. Every page has
+its own pixel-art scene that reacts as you play.
+
+![Katabasis](plugins/Katabasis/docs/preview/eye.png)
+
+Install and how-to are below. The **[full Katabasis guide](plugins/Katabasis/README.md)** adds a screenshot of every
+page, the preset list and troubleshooting.
+
+**Status: in testing.** It isn't a finished release yet; save your project before you load it.
+
+### Install in short
+
+1. Your MPC needs **MPC OS 3.10.1 or later**, with **Preferences → Enhancements (Beta) → Enable Enhancements** and
+   **External Plugin Support** both on (restart after switching them on).
+2. Download the Katabasis zip from [Releases](https://github.com/voxmnemonic/voxmpcplugin/releases) and unzip it.
+3. Copy the folder **`VOXTECH - VST - Katabasis`** into a folder named exactly **`VST2 Plugins`** at the top of a USB
+   stick, SD card or the MPC's internal drive.
+4. On the MPC, add it to an insert slot: **External Plugins → VOXTECH → Katabasis**.
+
+Full steps, with the USB cable route and fixes for common problems, are in the
+[guide](plugins/Katabasis/README.md#install).
+
+### How to use it
+
+**Getting started**
+
+1. Load Katabasis on an insert slot. To sing through it live, use an audio track with your mic as its input and turn
+   input monitoring on.
+2. It opens on the **Velvet Ghost** preset. Pick another one from the plugin's preset list (31 of them, from clean
+   vocals to metal, industrial and huge ambient tails).
+3. Set **Input** so the IN meter on the EYE page moves well when you sing, balance the effect against your dry voice
+   with **Mix**, and set the final level with **Output**.
+4. Move between pages with the tabs along the top. Each page has its controls in columns of four, and each column
+   matches a column of **Q-Link** knobs, so you can play it by hand.
+5. Tap **SUMMONED / UNSUMMONED** (the candle at the top right of each page) to turn that effect on or off. It fades,
+   so you can do it mid-song.
+
+**The seven pages**
+
+| Page | What it does | Main controls |
+|---|---|---|
+| **EYE** | The overview. A hooded figure reacts to your voice, with IN/OUT meters | Input, Mix, Output, Throw, and on/off switches for all six effects |
+| **DRIVE** | Three distortions: **Velvet** (warm), **Rust** (raw, gated), **Fuzz** (light hair to a wall of noise) | Amount, Tone and Lvl for each; Route (Series, Parallel, Split); Drive Mix; Low Cut |
+| **GHOSTS** | Doubler (two "second takes" left and right) and chorus | Double, Detune, Dbl Time, Dbl Width; Chorus, Rate, Depth, Width |
+| **ECHO** | Tape echo that darkens with each repeat | Echo, Echo Sync / Echo Time, Feedback, Echo Tone, Wobble, Duck (the echo ducks while you sing), Echo Mode |
+| **CRYPT** | The reverb, with two engines. **MAW**: a tail generator (Regen above 75% makes it swell by itself). **CRYPT**: a big dark hall | Crypt (amount), Dense, Regen, Maw Time, Node, Dark Tail, Decay, Abyss (an octave-down shadow); ENGINE and FREEZE buttons |
+| **HAUNT** | Moves the effects (not your dry voice) around the room | Haunt mode (Orbit, Swarm, Breathe, Flicker), Rate, Depth, Spread; Throw To; Eye (animation on/off) |
+| **PAN** | Auto pan for everything, dry voice included | Shape, Pan Sync (to tempo) or Pan Rate, Pan Depth, Pan Phase |
+
+**Live tricks**
+
+- **Throw** (EYE or HAUNT page) sends your voice fully into the echo and/or reverb while it's on. Tap it on the last
+  word of a line and let the tail ring out. Put it on a Q-Link to play it.
+- **FREEZE** on the CRYPT page holds the current sound, so a held note becomes a pad.
+- **Too harsh or loud?** Lower the drives or Drive Mix on DRIVE, or bring Output down.
+- **Reverb running away?** Turn Regen down, or tap UNSUMMONED on the CRYPT page.
+- **Crackles?** Turn off effects you aren't using and switch **Eye** off on the HAUNT page.
+
+Every control, with a screenshot of each page, is explained in the
+[full guide](plugins/Katabasis/README.md#the-pages).
+
+### Feedback
+
+Found a bug or have an idea? [Open an issue](https://github.com/voxmnemonic/voxmpcplugin/issues) with your MPC
+model, MPC OS version and what happened.
+
+## For developers
+
+The plugins are built with Akai's [MPC Plugin SDK](https://github.com/inmusic-software/mpc-plugin-builder-sdk) and
+will be released through the [Open MPC](https://github.com/open-mpc/mpc-vst-plugins) catalog.
 
 ```sh
 git clone --recurse-submodules https://github.com/voxmnemonic/voxmpcplugin
-cd voxmpcplugin && bash tools/build.sh "plugins/Starter Gain"   # needs Python 3.9+; fetches the Zig toolchain on first run
+cd voxmpcplugin && bash tools/build.sh "plugins/Katabasis"   # needs Python 3.9+; fetches the Zig toolchain on first run
 ```
 
-## The platform in one page
+The built plugin folder lands in `plugins/Katabasis/build/`. How MPC plugins work, the toolchain and the device
+setup: [docs/PLATFORM.md](docs/PLATFORM.md). Working rules for Claude threads (build, test, deploy, gotchas):
+[CLAUDE.md](CLAUDE.md). Katabasis internals: [plugins/Katabasis/docs/TECHNICAL.md](plugins/Katabasis/docs/TECHNICAL.md).
 
-**What a plugin is.** A Linux shared library that speaks the VST 2.4 binary interface, inside a folder named
-`<Manufacturer> - VST - <Name>/` with a `plugin.json` manifest, `version.xml`, `VST/<slug>-arm32.so` (Gen1),
-`VST/<slug>-arm64.so` (Gen2: Live III, XL) and `Plugin Skins/` (touch-screen pages + Q-Link mapping as JSON). The MPC
-loads it in-process. There are no plugin windows: the UI is data (`TUI.json`, `Q-Links.json`, PNG film strips).
-
-**Two projects, two jobs.**
-
-| | Akai MPC Plugin SDK | Open MPC (open-mpc.github.io) |
-|---|---|---|
-| Job | *Building*: C++ framework, cross-compiler, UI kit, host simulator, network installer | *Delivering*: release zips for every MPC/OS, community catalog, on-device Plugin Manager, installer app, CPU bench |
-| Source | [inmusic-software/mpc-plugin-builder-sdk](https://github.com/inmusic-software/mpc-plugin-builder-sdk) (MIT) | [open-mpc/mpc-vst-plugins](https://github.com/open-mpc/mpc-vst-plugins) (MIT) + catalog site |
-| Here | `sdk/mpc-plugin-builder-sdk/` (git submodule, v1.1, see `sdk/SDK-VERSION.md`) | key docs copied to `reference/open-mpc/` |
-
-Open MPC itself recommends: **build new plugins with Akai's SDK**, then release through Open MPC. That is our plan:
-the plugin will be listed in the Open MPC catalog (release steps in CLAUDE.md). The Starter Gain test plugin already
-packages into catalog zips that pass Open MPC's own `catalog_check.py` with 0 warnings.
-
-**Toolchain.** Python 3.9+. `tools/build.py` fetches the Zig cross compiler (`pip install ziglang` into a private
-venv, ~50 MB) and builds native + arm32 + arm64 in one command, generates the skins, and validates the folder.
-Docker/gcc are optional alternatives. Verified in this repo on 2026-12-11: the starter plugin builds clean
-(0 errors, 0 warnings) in about 2 minutes on a cold cache and passes host_sim (20 passed, 0 warnings).
-
-**Framework.** `framework/mpc_plugin.h`: subclass `mpc::Plugin`, declare parameters, implement `process()`.
-`framework/dsp/`: oscillators, filters, envelopes, delays, LFOs, voice allocation, smoothing, tempo helpers.
-
-**Requirements on the device (Vox's hands).**
-- MPC OS **3.10.1 or later** (Preferences → Info to check).
-- Preferences → Enhancements (Beta) → **Enable Enhancements** + **External Plugin Support**, then restart.
-- Plugins go in a folder named exactly `VST2 Plugins` at the root of a drive. On a Live III the internal drive is
-  `/nvme/VST2 Plugins/`; it also shows on a computer as the "MPC User" drive in Controller Mode over USB.
-  A USB stick or SD card with `VST2 Plugins/` works too and shows up without a restart.
-- Optional network install: **Developer mode** (Preferences → Info: tap version ×3, serial ×2, firmware ×1) turns
-  on SSH as root with no password; `tools/mpc_remote.py <ip> add <project>` then copies plugins over. Turn it off
-  afterwards. This needs a computer on the same network as the MPC (not the cloud container).
-
-**Live III specifics.** 8 cores: 0-3 Cortex-A55 (slow), 4-7 Cortex-A76 (fast). MPC's audio threads live on 4-7.
-Budget: ~2.9 ms per 128-frame block shared with the whole project. Heavy worker threads can be pinned to the fast
-cores (`reference/open-mpc/fast_cores.h`). The MPC caches skins and film strips in RAM: restart after skin changes.
-
-**Licensing.** SDK: MIT (inMusic). Our plugin can be under any licence we choose; no Steinberg SDK, no MPC firmware
-files or Akai skins may be included. Open MPC's catalog only lists open-source (or public-source) plugins with a
-GitHub repo and release.
-
-## Layout
+### Layout
 
 ```
-README.md            this file
+README.md            this file (players start here)
+docs/PLATFORM.md     how MPC plugins work: SDK vs Open MPC, toolchain, device setup
 CLAUDE.md            working instructions for Claude threads (build, test, deploy, gotchas)
 sdk/                 Akai MPC Plugin SDK 1.1 (MIT) + SDK-VERSION.md
 plugins/             our plugin projects (source only; build/ output is regenerated)
+  Katabasis/         the vocal effect (README = player guide, docs/ = technical notes, support guide)
   Starter Gain/      toolchain check: the SDK's gain/tone/mix effect template, builds and passes host_sim
 reference/open-mpc/  Open MPC docs: SDK-PORTING (device-verified differences from Akai's docs), NOTES, site pages
 openmpc/             Open MPC release tooling (mpc-vst-plugins clone, MIT) + templates for our plugin repo and catalog entry
@@ -67,8 +101,6 @@ tools/               build.sh (SDK build + host_sim), openmpc-package.sh (catalo
 dist/                packaged release zips (generated)
 ```
 
-## Next decisions
+## Licence
 
-1. Manufacturer name (shown in the MPC browser, permanent) and the plugin idea: instrument or effect?
-2. The plugin's public GitHub repo (required by the Open MPC catalog) and its licence (MIT assumed so far).
-3. Which install route Vox will use: USB stick/SD card (simplest) or network via developer mode.
+MIT (see [LICENSE](LICENSE)). The SDK is MIT (inMusic). No Steinberg SDK, MPC firmware or Akai skins are included.
