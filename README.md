@@ -10,8 +10,8 @@ its own pixel-art scene that reacts as you play.
 
 ![Katabasis](plugins/Katabasis/docs/preview/eye.png)
 
-**[Read the Katabasis guide](plugins/Katabasis/README.md)**: what you need, how to install it, every page, the
-presets and troubleshooting.
+Install and how-to are below. The **[full Katabasis guide](plugins/Katabasis/README.md)** adds a screenshot of every
+page, the preset list and troubleshooting.
 
 **Status: in testing.** It isn't a finished release yet; save your project before you load it.
 
@@ -26,6 +26,45 @@ presets and troubleshooting.
 
 Full steps, with the USB cable route and fixes for common problems, are in the
 [guide](plugins/Katabasis/README.md#install).
+
+### How to use it
+
+**Getting started**
+
+1. Load Katabasis on an insert slot. To sing through it live, use an audio track with your mic as its input and turn
+   input monitoring on.
+2. It opens on the **Velvet Ghost** preset. Pick another one from the plugin's preset list (31 of them, from clean
+   vocals to metal, industrial and huge ambient tails).
+3. Set **Input** so the IN meter on the EYE page moves well when you sing, balance the effect against your dry voice
+   with **Mix**, and set the final level with **Output**.
+4. Move between pages with the tabs along the top. Each page has its controls in columns of four, and each column
+   matches a column of **Q-Link** knobs, so you can play it by hand.
+5. Tap **SUMMONED / UNSUMMONED** (the candle at the top right of each page) to turn that effect on or off. It fades,
+   so you can do it mid-song.
+
+**The seven pages**
+
+| Page | What it does | Main controls |
+|---|---|---|
+| **EYE** | The overview. A hooded figure reacts to your voice, with IN/OUT meters | Input, Mix, Output, Throw, and on/off switches for all six effects |
+| **DRIVE** | Three distortions: **Velvet** (warm), **Rust** (raw, gated), **Fuzz** (light hair to a wall of noise) | Amount, Tone and Lvl for each; Route (Series, Parallel, Split); Drive Mix; Low Cut |
+| **GHOSTS** | Doubler (two "second takes" left and right) and chorus | Double, Detune, Dbl Time, Dbl Width; Chorus, Rate, Depth, Width |
+| **ECHO** | Tape echo that darkens with each repeat | Echo, Echo Sync / Echo Time, Feedback, Echo Tone, Wobble, Duck (the echo ducks while you sing), Echo Mode |
+| **CRYPT** | The reverb, with two engines. **MAW**: a tail generator (Regen above 75% makes it swell by itself). **CRYPT**: a big dark hall | Crypt (amount), Dense, Regen, Maw Time, Node, Dark Tail, Decay, Abyss (an octave-down shadow); ENGINE and FREEZE buttons |
+| **HAUNT** | Moves the effects (not your dry voice) around the room | Haunt mode (Orbit, Swarm, Breathe, Flicker), Rate, Depth, Spread; Throw To; Eye (animation on/off) |
+| **PAN** | Auto pan for everything, dry voice included | Shape, Pan Sync (to tempo) or Pan Rate, Pan Depth, Pan Phase |
+
+**Live tricks**
+
+- **Throw** (EYE or HAUNT page) sends your voice fully into the echo and/or reverb while it's on. Tap it on the last
+  word of a line and let the tail ring out. Put it on a Q-Link to play it.
+- **FREEZE** on the CRYPT page holds the current sound, so a held note becomes a pad.
+- **Too harsh or loud?** Lower the drives or Drive Mix on DRIVE, or bring Output down.
+- **Reverb running away?** Turn Regen down, or tap UNSUMMONED on the CRYPT page.
+- **Crackles?** Turn off effects you aren't using and switch **Eye** off on the HAUNT page.
+
+Every control, with a screenshot of each page, is explained in the
+[full guide](plugins/Katabasis/README.md#the-pages).
 
 ### Feedback
 
