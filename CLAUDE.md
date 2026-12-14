@@ -1,7 +1,9 @@
 # CLAUDE.md: working instructions for this workspace
 
 Goal: build Vox's own external plugin for an **MPC Live III** (Gen2, arm64, MPC OS 3.10.1+) with Akai's MPC Plugin SDK.
-Read [README.md](README.md) for the platform overview. This file is how to work here.
+Read [docs/PLATFORM.md](docs/PLATFORM.md) for the platform overview. This file is how to work here. The root README.md
+and each plugin's README.md are written for players (what it is, install, pages, presets); technical detail goes in
+the plugin's `docs/TECHNICAL.md`.
 
 **Source of truth (since 2026-12-11): the public GitHub repo [voxmnemonic/voxmpcplugin](https://github.com/voxmnemonic/voxmpcplugin)**
 (MIT). Work in a clone of it, not in `/mnt/project-files`; "commit" means a git commit + push (topic branch and PR
@@ -36,7 +38,8 @@ build step, device fact or gotcha that a later thread would otherwise rediscover
   parameter or `ui.json` change (README there has the 3-step loop). DSP lives in `src/kb_dsp.h` (filters, cubic delay
   line, 4x halfband oversampler, ADAA), `kb_drive.h` (Velvet, Rust, Fuzz), `kb_space.h` (doubler, chorus, echo, haunt, eye) and `kb_crypt.h`
   (reverb), `kb_maw.h` (Maw engine), `kb_pan.h` (auto pan). Support guide (every DSP block, its origin, code map,
-  troubleshooting): `plugins/Katabasis/docs/SUPPORT.md`. `tools/soundcheck/run.sh [git-ref]` builds the source and a reference revision into native harnesses and
+  troubleshooting): `plugins/Katabasis/docs/SUPPORT.md`. Its README.md is the player's guide (install, pages, presets);
+  signal flow, measurements, parameter table, CPU and the device test list are in `docs/TECHNICAL.md`. `tools/soundcheck/run.sh [git-ref]` builds the source and a reference revision into native harnesses and
   measures aliasing, reverb T60/echo density, 60 s stability, clicks and levels, and renders demo WAVs to /tmp/kbtest.
 - `.gitignore` keeps `plugins/*/build/`, `dist/` and the Open MPC clone out of git.
 
@@ -223,3 +226,7 @@ Release loop (per version):
   Abyss, Maw Tone/Grit/shifter, Echo feedback, Haunt depth and the engine switch (sine law). Switch clicks 30-65 dB
   quieter offline (pops.py); 10-35% fewer instructions (callgrind). No parameter changes. 0 errors, 0 warnings,
   host_sim PASS. Not yet on the device.
+- 2026-12-14: docs for testers: root README.md is now a player landing page (Katabasis, install in short, feedback),
+  the platform overview moved to docs/PLATFORM.md, plugins/Katabasis/README.md became a player's guide and its
+  technical sections moved to plugins/Katabasis/docs/TECHNICAL.md. GitHub's front page shows the **default branch**
+  (claude/project-thread-9av96l as of 2026-12-14, not main): testers only see these docs once they reach that branch.
