@@ -232,14 +232,29 @@ public:
         eye_.prepare(sampleRate);
         envAtk_ = 1.0f - std::exp(-1.0f / (0.003f * sr_));
         envRel_ = 1.0f - std::exp(-1.0f / (0.25f * sr_));
-        reset();
+        limAtk_ = 1.0f - std::exp(-1.0f / (0.0005f * sr_));   // 0.5 ms attack
+        limRel_ = 1.0f - std::exp(-1.0f / (0.12f * sr_));     // 120 ms release
+        hardReset();
     }
 
+    // 0.5.2: the SDK calls reset() on the AUDIO thread right after a program change or a
+    // state load (mpc_plugin.h). A full reset there clears ~10 MB of delay lines in one block
+    // (several times a normal block's CPU) and cuts every tail dead: a pop and possibly a
+    // dropout each time a preset is picked. On the audio thread we now keep running: the new
+    // settings glide in exactly like knob and switch moves (which are click-free), and unused
+    // returns drain and wipe themselves a block at a time (kb::Life). The full clear still runs
+    // on resume/prepare, which the host does on its UI thread while no audio is processed.
     void reset() override
+    {
+        if (audioThread_.load(std::memory_order_relaxed) == std::this_thread::get_id()) return;
+        hardReset();
+    }
+
+    void hardReset()
     {
         drive_.reset(); doubler_.reset(); chorus_.reset(); echo_.reset(); crypt_.reset(); hall_.reset(); maw_.reset(); haunt_.reset(); pan_.reset(); eye_.reset();
         for (auto& b : lowCut_) b.reset();
-        env_ = 0.0f; onsetArmed_ = true;
+        env_ = 0.0f; onsetArmed_ = true; lim_ = 1.0f;
         echoHold_ = cryptHold_ = 0.0f;
         sm_ = Targets(); readTargets(sm_); sm_.snapped = true;
         echoOn_ = cryptOn_ = false;
@@ -256,6 +271,7 @@ public:
         const int n = ctx.numFrames;
         if (ctx.numOutputs < 2 || ctx.outputs == nullptr) return;
         processing_.fetch_add(1, std::memory_order_relaxed);
+        audioThread_.store(std::this_thread::get_id(), std::memory_order_relaxed);
 
         // ----- per-block settings ------------------------------------------------
         Targets t; readTargets(t);
@@ -474,6 +490,15 @@ public:
             outL = (dryL + (outL - dryL) * sm_.mix) * sm_.out;
             outR = (dryR + (outR - dryR) * sm_.mix) * sm_.out;
             pan_.process(outL, outR);
+            // 0.5.2: a stereo-linked peak limiter rides the gain down smoothly before the
+            // ceiling, so loud peaks are no longer squared off sample by sample (the
+            // static knee aliased into a crackle on hot vocals and big returns).
+            {
+                const float pk = std::max(std::fabs(outL), std::fabs(outR));
+                const float want = pk > kLimThresh ? kLimThresh / pk : 1.0f;
+                lim_ += (want < lim_ ? limAtk_ : limRel_) * (want - lim_);
+                outL *= lim_; outR *= lim_;
+            }
             outL = ceiling(outL); outR = ceiling(outR);
             if (eyeOn) eye_.process(inL, inR, outL, outR);
             ctx.outputs[0][i] = outL;
@@ -726,7 +751,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 501;         // 0.5.1
+        info.version      = 502;         // 0.5.2
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -748,6 +773,8 @@ private:
     kb::Eye eye_;
     Targets sm_;
     float env_ = 0.0f, envAtk_ = 0.1f, envRel_ = 0.001f;
+    static constexpr float kLimThresh = 0.79f;   // just under the ceiling's knee (-2 dBFS)
+    float lim_ = 1.0f, limAtk_ = 0.1f, limRel_ = 0.0003f;
     bool onsetArmed_ = true, echoOn_ = false, cryptOn_ = false;
     kb::Life lifeEcho_, lifeCrypt_, lifeMaw_, lifeHall_;
     float engSm_ = 0.0f, hallSm_ = 0.0f, hauntOnSm_ = 1.0f;
@@ -762,6 +789,7 @@ private:
     float augEnv_[3] = {0, 0, 0};   // ghosts, echo, crypt return followers (audio thread)
     kb::Views views_;
     std::atomic<uint32_t> processing_{0};
+    std::atomic<std::thread::id> audioThread_{};   // the thread process() last ran on (see reset())
     std::atomic<bool> running_{true};
     std::thread worker_;
 };

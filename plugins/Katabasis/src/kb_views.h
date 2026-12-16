@@ -20,15 +20,15 @@ namespace kb {
 // Frame layout shared with tools/make_skin.py (VIEW_FRAMES / OMENS there).
 constexpr int kDriveLevels = 12;                  // DRIVE: 3 stages x 12 drive levels
 constexpr int kDriveFrames = 3 * kDriveLevels;
-constexpr int kGhostDouble = 10;                  // GHOSTS faces: 10 Double x 4 Detune steps
+constexpr int kGhostDouble = 8;                   // GHOSTS faces: 8 Double x 4 Detune steps
 constexpr int kGhostDetune = 4;
 constexpr int kGhostFrames = kGhostDouble * kGhostDetune;
-constexpr int kEchoFb = 6;                        // ECHO figures: 4 modes x 6 feedback steps
+constexpr int kEchoFb = 5;                        // ECHO figures: 4 modes x 5 feedback steps
 constexpr int kEchoFrames = 4 * kEchoFb;
 constexpr int kCryptPre = 4;                      // CRYPT tail graph: 4 predelay x 8 decay steps
 constexpr int kCryptDecay = 8;
 constexpr int kCryptFrames = kCryptPre * kCryptDecay;
-constexpr int kHauntDepth = 6;                    // HAUNT: 5 modes x 6 depth steps
+constexpr int kHauntDepth = 5;                    // HAUNT: 5 modes x 5 depth steps
 constexpr int kHauntFrames = 5 * kHauntDepth;
 // 0.5.0 EYE augments (one strip per effect; Pan = 5 places x 4 strengths).
 constexpr int kAugFrames = 8;

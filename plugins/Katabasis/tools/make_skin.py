@@ -79,8 +79,8 @@ _F = {'A': ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'], 'B':
 FONT = _F
 
 
-def text_px(img, x, y, s, col, scale=1):
-    """Draw pixel text on a low-res canvas (one font pixel = `scale` canvas pixels)."""
+def text_px(img, x, y, s, col, scale=1, adv=None):
+    """Draw pixel text on a low-res canvas (one font pixel = `scale` canvas pixels; `adv` = advance per letter)."""
     d = img.load()
     for ch in s.upper():
         g = FONT.get(ch, FONT["?"])
@@ -92,7 +92,7 @@ def text_px(img, x, y, s, col, scale=1):
                             X, Y = x + c * scale + xx, y + r * scale + yy
                             if 0 <= X < img.width and 0 <= Y < img.height:
                                 d[X, Y] = col if len(col) == 4 else col + (255,)
-        x += 6 * scale
+        x += adv or 6 * scale
     return x
 
 
@@ -424,7 +424,11 @@ def wings_frames():
 # Page pictures: film strips bound to the read-only View parameters, plus the
 # EYE page's omens. Frame layouts must match src/kb_views.h (checked below).
 # ---------------------------------------------------------------------------
-VIEW_FRAMES = {"View Drive": 36, "View Ghosts": 40, "View Echo": 24, "View Crypt": 32, "View Haunt": 30}
+# SDK 1.2 warns about strips over ~12 MB decoded: Ghosts (8 x 4), Echo (4 x 5) and Haunt (5 x 5) were cut from
+# 10 x 4, 4 x 6 and 5 x 6 frames in Katabasis 0.5.2 (and film_entry trims transparent borders).
+ECHO_FB, HAUNT_DEPTH, GHOST_DOUBLE = 5, 5, 8
+VIEW_FRAMES = {"View Drive": 36, "View Ghosts": GHOST_DOUBLE * 4, "View Echo": 4 * ECHO_FB, "View Crypt": 32,
+               "View Haunt": 5 * HAUNT_DEPTH}
 OMEN_FRAMES = 64
 OMENS = [("moth", 1, 12), ("eyes", 13, 8), ("figure", 21, 10), ("whisper", 31, 12), ("hand", 43, 10), ("bird", 53, 11)]
 STAGES = ["VELVET", "RUST", "FUZZ"]
@@ -581,8 +585,8 @@ def haunt_frames():
     w, h = 112, 60
     cx, cy = 56, 32
     for m in range(5):
-        for k in range(6):
-            r = k / 5
+        for k in range(HAUNT_DEPTH):
+            r = k / (HAUNT_DEPTH - 1)
             im = plate(w, h)
             d = ImageDraw.Draw(im)
             text_px(im, 3, 2, HAUNTS[m], rgba(P["red"] if m else P["bone"][0]))
@@ -899,12 +903,12 @@ _GHOST_CACHE = []
 
 
 def ghost_face_frames():
-    """View Ghosts: Double (10 steps) x Detune (4 steps). Returns whole frames (cached)."""
+    """View Ghosts: Double (GHOST_DOUBLE steps) x Detune (4 steps). Returns whole frames (cached)."""
     if _GHOST_CACHE:
         return _GHOST_CACHE[0]
     frames = []
     w, h = GHOST_SIZE
-    nd, ng = 10, 4
+    nd, ng = GHOST_DOUBLE, 4
     for fi in range(nd):
         o = fi / (nd - 1)
         f = int(round(o * (DOUBLE_FRAMES - 1)))   # pair fade-ins keep their old 16-step timing
@@ -1012,13 +1016,13 @@ ECHO_FIG = (168, 40, 135, 101)     # figures layer: x, y, w, h (low-res)
 
 
 def echo_figure_frames():
-    """View Echo: mode (4) x feedback (6). Each repeat is a figure further down the corridor."""
+    """View Echo: mode (4) x feedback (ECHO_FB). Each repeat is a figure further down the corridor."""
     frames = []
     fx, fy, w, h = ECHO_FIG
     for m in range(4):
-        for f in range(6):
+        for f in range(ECHO_FB):
             im = blank(w, h)
-            fbr = 0.25 + 0.7 * f / 5
+            fbr = 0.25 + 0.7 * f / (ECHO_FB - 1)
             rnd = random.Random(m * 17 + f)
             n, k = 0, 1
             figs = []
@@ -2040,6 +2044,9 @@ def mm_veil_frames():
 SUMMON_PARAM = {"DRIVE": "Drive On", "GHOSTS": "Ghosts On", "ECHO": "Echo On", "CRYPT": "Crypt On",
                 "HAUNT": "Haunt On", "PAN": "Pan On"}
 SUMMON_CHIP = (1050, 2, 176, 32)    # hi-res bounds, top right of every effect page
+# Pages whose column-4 Q-Link rectangle starts right under the header: the chip's 48 px tap area (SDK 1.2) would
+# cut into it, so there it sits in the free band under the controls (DRIVE) or over the top of the picture (CRYPT).
+SUMMON_AT = {"DRIVE": (1050, 466), "CRYPT": (1050, 216)}   # padded below, not above
 EYE_CHIPS = [("DRIVE", "Drive On", 136, 96), ("GHOSTS", "Ghosts On", 136, 142), ("ECHO", "Echo On", 136, 188),
              ("CRYPT", "Crypt On", 964, 96), ("HAUNT", "Haunt On", 964, 142), ("PAN", "Pan On", 964, 188)]
 EYE_CHIP_SIZE = (180, 40)
@@ -2455,9 +2462,16 @@ def chip(text, on, w, h):
     im = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rectangle([0, 0, lw - 1, lh - 1], fill=rgba(P["red"] if on else P["v"][0]), outline=rgba(P["red"] if on else P["v"][3]))
-    tx = (lw - text_w(text)) // 2
-    text_px(im, tx, (lh - 7) // 2, text, rgba(P["bone"][3] if on else P["bone"][1]))
-    return up(im, 2)
+    col = rgba(P["bone"][3] if on else P["bone"][1])
+    if text_w(text) <= lw - 2:
+        text_px(im, (lw - text_w(text)) // 2, (lh - 7) // 2, text, col)
+        return up(im, 2)
+    # Too wide for the segment (SDK 1.2's 56 px segments, "CLEAN"): draw at full resolution with the letters
+    # 1 px closer together, so the caption fits without clipping.
+    big = up(im, 2)
+    tw = len(text) * 11 - 1
+    text_px(big, (w - tw) // 2, (h - 14) // 2, text, col, scale=2, adv=11)
+    return big
 
 # ---------------------------------------------------------------------------
 # TUI.json surgery
@@ -2618,6 +2632,20 @@ def build(sdk, preview):
 
     chip_defs.pop("_toggle")
     tui["pageData"]["componentDefinitions"]["localComponentDefinitions"].extend(chip_defs.values())
+    # Kit pictures that gen_ui's components still name (SDK 1.2: hit_area.png, the transparent picture of
+    # invisible buttons) are copied from its output.
+    named = set()
+    def walk(v):
+        if isinstance(v, dict):
+            for x in v.values(): walk(x)
+        elif isinstance(v, list):
+            for x in v: walk(x)
+        elif isinstance(v, str) and v.endswith(".png"):
+            named.add(v)
+    walk(tui)
+    for f in sorted(named):
+        if not os.path.exists(os.path.join(OUT, f)) and os.path.exists(os.path.join(tmp, f)):
+            shutil.copy(os.path.join(tmp, f), os.path.join(OUT, f))
     json.dump(tui, open(os.path.join(OUT, "TUI.json"), "w"), indent=1)
     json.dump(qlinks, open(os.path.join(OUT, "Q-Links.json"), "w"), indent=4)
     shutil.rmtree(tmp, ignore_errors=True)
@@ -2633,7 +2661,16 @@ def build(sdk, preview):
 
 
 def film_entry(save, pid, name, frames, origin, param, saved=None):
-    """An Image FilmStrip layer bound to a parameter (frames laid out at their exact size)."""
+    """An Image FilmStrip layer bound to a parameter (frames laid out at their exact size). Transparent borders
+    common to every frame are trimmed off (and the layer moved to match): the MPC keeps strips decoded in memory."""
+    box = None
+    for f in frames:
+        b = f.getbbox() if f.mode == "RGBA" else (0, 0) + f.size
+        if b:
+            box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    if box and box != (0, 0) + frames[0].size:
+        frames = [f.crop(box) for f in frames]
+        origin = (origin[0] + box[0], origin[1] + box[1])
     if saved is None or name not in saved:
         save(strip(frames), name)
         if saved is not None:
@@ -2742,6 +2779,21 @@ def page_layers(name, save, pid):
     return out
 
 
+MIN_TAP = 48   # SDK 1.2 design rule: every touch control at least 48 x 48 px (docs/ui-design.md)
+
+
+def tap_area(im, y, below=False):
+    """Pad a chip picture with transparent rows to MIN_TAP high, so the button (sized to its picture)
+    is easy to hit while the drawn chip keeps its size. Padding goes above as far as the page allows."""
+    if im.height >= MIN_TAP:
+        return im, y
+    extra = MIN_TAP - im.height
+    top = 0 if below else min(extra // 2, y)
+    out = Image.new("RGBA", (im.width, MIN_TAP), (0, 0, 0, 0))
+    out.alpha_composite(im.convert("RGBA"), (0, top))
+    return out, y - top
+
+
 def chip_instance(name, key, param_index, bounds):
     return {"version": 2,
             "componentData": {"version": 1, "name": name, "type": key, "data": {"version": 1, "handleName": "Data"}},
@@ -2767,7 +2819,10 @@ def page_chips(name, save, pid, defs):
     DRIVE, Engine and Freeze on CRYPT. Placed last so they sit on top of everything."""
     out = []
 
-    def add(key, on_im, off_im, param, x, y):
+    def add(key, on_im, off_im, param, x, y, below=False):
+        on_im, y2 = tap_area(on_im, y, below)
+        off_im, _ = tap_area(off_im, y, below)
+        y = y2
         w, h = on_im.size
         if key not in defs:
             on_f, off_f = "chip_%s_on.png" % key, "chip_%s_off.png" % key
@@ -2783,7 +2838,8 @@ def page_chips(name, save, pid, defs):
             add("eye_" + text.lower(), candle_chip(text, True, w, h), candle_chip(text, False, w, h), param, x, y)
     elif name in SUMMON_PARAM:
         x, y, w, h = SUMMON_CHIP
-        add("summon", candle_chip("SUMMONED", True, w, h), candle_chip("UNSUMMONED", False, w, h), SUMMON_PARAM[name], x, y)
+        x, y = SUMMON_AT.get(name, (x, y))
+        add("summon", candle_chip("SUMMONED", True, w, h), candle_chip("UNSUMMONED", False, w, h), SUMMON_PARAM[name], x, y, below=True)
     if name == "DRIVE":
         for k, param in enumerate(("Velvet On", "Rust On", "Fuzz On")):
             add("stage", chip("ON", True, 64, 32), chip("OFF", False, 64, 32), param, MARGIN_X + 10 + PITCH * k + 196, 98)

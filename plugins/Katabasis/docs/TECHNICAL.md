@@ -87,6 +87,26 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
   of them on no longer clicks.
 - **Mix**: the dry signal runs through the same oversampling filters as the voice, so partial Mix never combs.
 
+**0.5.2 crackle pass and SDK 1.2 (2026-12-16).** Vox still heard some crackle on the Live III. Offline hunt
+(new `tools/soundcheck/knobs.py`: every knob turned min -> max -> min in 10 ms steps like a Q-Link; `pops.py` and
+choice switches; per-block CPU over 5 runs; program changes through the harness's new `@t:P=n` events):
+- **Picking a preset** made the SDK call `reset()` on the audio thread (it does that after every program change or
+  state load), which cleared every delay line, ~8x a normal block's CPU (35-45% of a 128-frame block on the Xeon,
+  more on the MPC), and cut all tails dead. On the audio thread `reset()` now does nothing: the new settings glide in
+  like knob moves, unused returns drain and wipe themselves (`kb::Life`). The full clear runs from `prepare()`.
+  Program-change block: 35-45% -> 8-10% of the block.
+- **Loud peaks**: a stereo-linked peak limiter (0.5 ms attack, 120 ms release, -2 dBFS) now rides the gain before
+  the soft ceiling, instead of the knee squaring off each peak. A 3.7 kHz sine pushed 6 dB over: aliasing -45 ->
+  -59 dB, peak 0.99 -> 0.80; presets that touched 1.0 with a hot voice now peak at 0.94-0.96.
+- **Maw LFO through its centre** (sine <-> random) jumped every read head: a -55 dBFS click. The shape now glides
+  (-87 dBFS, the noise floor of the test).
+- Everything else measured clean: no knob makes a click when turned, steady per-block CPU is flat (worst block
+  ~1.5x the median; the big "worst block" numbers in single runs are the shared VM, gone in the min of 5 runs).
+- The skin follows SDK 1.2's rules: every touch control at least 48 x 48 px (gen_ui's bigger segments; our chips
+  get transparent tap padding; the SUMMONED chip moves to the free band on DRIVE and over the picture on CRYPT, where
+  the header has no room), strips under 12 MB (GHOSTS 8 Double steps, ECHO 5 feedback steps, HAUNT 5 depth steps;
+  transparent borders trimmed): skin 222 -> 173 MB decoded.
+
 **0.5.1 polish (2026-12-13).** Vox heard pops when switching effects on, mostly the reverb. The likely cause: when
 Echo, Crypt, Maw or the dark hall came back into use, `process()` cleared their delay lines, about 10 MB of memory
 writes in one audio block, which can overrun the block on the MPC. Now nothing is cleared on the audio thread. An
@@ -280,6 +300,10 @@ for the 40 ms of a switch).
 - 0.5.1: summon and unsummon each effect (Echo, Crypt on both engines, Haunt, Drive) while singing, Freeze on and
   off, Engine switches, Mix away from 100%: no pops. Leave Crypt off for a while and bring it back: it starts at once
   with no old tail. Push everything to maximum and record: no crackles or dropouts.
+- 0.5.2: switch presets while singing with long tails (e.g. Drowned Cathedral -> Clean Voice -> Blackened Wail):
+  no pop or dropout, the old tail fades. Sing loud into Choir Of One or Drowned Cathedral: no crackle on the peaks.
+  Sweep Maw LFO through its centre: no click. Every button (segments, ON/OFF, SUMMONED, ENGINE, FREEZE, the EYE
+  switches) is easy to hit; SUMMONED sits under the knobs on DRIVE and on the picture on CRYPT.
 - Save and reload a project; uninstall.
 
 ## Building the skin
