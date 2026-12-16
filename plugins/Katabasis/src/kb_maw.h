@@ -86,7 +86,7 @@ public:
         for (int c = 0; c < 2; ++c) { pre_[c].reset(); for (auto& l : ap_[c]) l.reset(); }
         shifter_.reset(); shLp_.reset(); shHp_.reset();
         env_ = 0.0f; energy_ = 0.0f; quiet_ = 0;
-        preSm_ = preT_; primed_ = false; gPrimed_ = false;
+        preSm_ = preT_; primed_ = false; gPrimed_ = false; rndMix_ = lfoRandom_ ? 1.0f : 0.0f;
         toneAmt_ = 0.0f; activeTone_ = 0; gritAmt_ = 0.0f;
     }
 
@@ -203,6 +203,9 @@ public:
         inGainSm_ += 0.001f * (inGain_ - inGainSm_);
         preSm_ += 0.0005f * (preT_ - preSm_);
         modDepth_ += 0.0005f * (modT_ - modDepth_);
+        // 0.5.2: the LFO shape (sine right of centre, random left) glides instead of switching,
+        // so turning Maw LFO through the centre no longer jumps every read head (a crackle).
+        rndMix_ += 0.0005f * ((lfoRandom_ ? 1.0f : 0.0f) - rndMix_);
         shiftSm_ += 0.001f * (shiftAmt_ - shiftSm_);
         // Tone: fade toward the wanted filter; swap filter type only once faded out.
         const float toneT = (toneMode_ != 0 && toneMode_ == activeTone_) ? 1.0f : 0.0f;
@@ -241,7 +244,14 @@ public:
             float m = 0.0f;
             if (lfoOn)
             {
-                const float w = lfoRandom_ ? drift_[i].next() : mpc::dsp::fastSin01(wrap01(lfoPh_ + lfoPhase_[i]));
+                float w;
+                if (rndMix_ <= 1e-4f) w = mpc::dsp::fastSin01(wrap01(lfoPh_ + lfoPhase_[i]));
+                else if (rndMix_ >= 0.9999f) w = drift_[i].next();
+                else
+                {
+                    const float ws = mpc::dsp::fastSin01(wrap01(lfoPh_ + lfoPhase_[i]));
+                    w = ws + (drift_[i].next() - ws) * rndMix_;
+                }
                 m = modDepth_ * (1.0f + clamp(w, -1.0f, 1.0f));
             }
             float y;
@@ -370,6 +380,7 @@ private:
     float gain_ = 0.8f, passSec_ = 0.2f, rotC_ = 1.0f, rotS_ = 0.0f, apG_ = 0.0f;
     int toneMode_ = 0, node_ = 0, move_ = 0;
     bool lfoRandom_ = false, primed_ = false;
+    float rndMix_ = 0.0f;
     float modT_ = 0.0f, modDepth_ = 0.0f, lfoInc_ = 0.0f, lfoPh_ = 0.0f;
     float slewMax_ = 1.0f, glide_ = 0.001f, xfInc_ = 0.001f, shiftAmt_ = 0.0f, shiftSm_ = 0.0f, gritK_ = 1.5f;
     float preT_ = 1000.0f, preSm_ = 1000.0f, width_ = 1.0f, inGain_ = 1.0f, inGainSm_ = 1.0f;

@@ -14,8 +14,8 @@ build step, device fact or gotcha that a later thread would otherwise rediscover
 ## Before you start
 
 1. Read `sdk/mpc-plugin-builder-sdk/AGENTS.md`. Its workflow and hard rules apply to us. Its skills are in
-   `sdk/mpc-plugin-builder-sdk/.claude/skills/<skill>/SKILL.md` (new, dsp, ui, build, test, package, presets, deploy,
-   troubleshoot): read the one that fits the task.
+   `sdk/mpc-plugin-builder-sdk/.claude/skills/mpc-plugin-<skill>/SKILL.md` (new, dsp, ui, images, build, test, package,
+   presets, deploy, local, find, troubleshoot; SDK 1.2 names): read the one that fits the task.
 2. In a fresh clone: `git submodule update --init` (tools/build.sh does it if the SDK is missing).
 3. For anything touching UI widgets or host behaviour, check `reference/open-mpc/SDK-PORTING.md` first ("Where we differ
    from the SDK docs"): Open MPC verified several SDK doc claims wrong on hardware.
@@ -26,7 +26,7 @@ build step, device fact or gotcha that a later thread would otherwise rediscover
 
 - `plugins/<Name>/`: one folder per plugin project (`plugin.json`, `src/*.cpp`, `ui.json`, `README.md`, optional `Content/`).
   `build/` inside it is generated; never edit it.
-- `sdk/mpc-plugin-builder-sdk/`: the SDK as a **git submodule** pinned to upstream `c2a720c` (1.1). **Do not modify**;
+- `sdk/mpc-plugin-builder-sdk/`: the SDK as a **git submodule** pinned to upstream `0e1866d` (1.2, since 2026-12-16). **Do not modify**;
   to update, move the pin (procedure in `sdk/SDK-VERSION.md`).
 - `reference/open-mpc/`: copies of Open MPC docs (MIT, sd88me) for reference only.
 - `tools/build.sh`: our wrapper around the SDK build + host_sim test.
@@ -116,7 +116,7 @@ Release loop (per version):
   or use the SDK UI kit's `knob` with `"overlay": "menu"` and verify on the device.
 - `NonZero/<h>` visibility does not work; use `IndexedEnabling/<i>/<n>/Parameter <h>`.
 - Labels on top of Buttons swallow taps: bake captions into art. A single toggle Button needs `buttonId: 1`.
-- Only Titillium Web, Roboto, Nexa render as live text; other fonts must be baked into PNGs. File names must be exFAT-safe.
+- Only Titillium Web, Roboto, Nexa render as live text (SDK 1.2 dropped Nexa from its skin fonts; Open MPC still lists it); other fonts must be baked into PNGs. File names must be exFAT-safe.
 - Only the first stereo output pair may be heard (multi-out unverified on 3.10.1): don't design around multi-out yet.
 - The host discards plugin MIDI output; a sequencer must be an instrument that makes its own sound (or use an ALSA port, gcc build).
 - Don't use `mpc::contentPath()`/`pluginFolder()` in the zig build (static std::string segfault at dlclose); use
@@ -166,6 +166,13 @@ Release loop (per version):
 - A filter path that wakes from reset (oversampler, dry align) ticks: warm it on a short input history first.
 - `tools/soundcheck/pops.py <binary>` measures switch clicks (HF peak after each event); callgrind
   (`valgrind --tool=callgrind`) is the reliable CPU measure here, block timing on the shared VM is noise.
+- SDK 1.2 build checks (2026-12-16) count as warnings: touch controls under 48 x 48 px (pad a chip's picture with
+  transparent rows: `tap_area()` in Katabasis's make_skin.py), FilmStrips over 12 MB decoded (fewer frames, trim
+  transparent borders), muted text under 4.5:1 contrast (gen_ui), Q-Link rectangles cutting a control. gen_ui 1.2 adds
+  `hit_area.png` (transparent picture for invisible tap buttons): a skin post-processor must copy it into `skins/`.
+- The SDK calls `reset()` on the **audio thread** after every program change or state load (`mpc_plugin.h`
+  `stateLoadPending_`). Never clear big buffers there: Katabasis 0.5.2 skips reset on the audio thread (thread id saved
+  in `process()`) and clears only from `prepare()`. The framework already flushes denormals around `process()`.
 - Velvet Static (voxmnemonic/velvet-static) is GPL-3.0: reuse its colours and ideas, never its code or bitmaps, in this MIT repo.
 
 ## Status log
@@ -226,6 +233,11 @@ Release loop (per version):
   Abyss, Maw Tone/Grit/shifter, Echo feedback, Haunt depth and the engine switch (sine law). Switch clicks 30-65 dB
   quieter offline (pops.py); 10-35% fewer instructions (callgrind). No parameter changes. 0 errors, 0 warnings,
   host_sim PASS. Not yet on the device.
+- 2026-12-16: SDK 1.1 -> 1.2 (`0e1866d`, released 2026-12-15; Vox approved). Additive for code (MPE for
+  instruments, desktop builds for MPC 3.10.2+, .xpl preset files, Sounds tile / Track Edit icon, mDNS install,
+  preview_ui.py, design checks); hardware still needs MPC OS 3.10.1+. Katabasis 0.5.2 on 1.2: skin meets the new
+  48 px / 12 MB rules (222 -> 173 MB decoded), preset changes no longer clear buffers on the audio thread, peak
+  limiter before the ceiling, Maw LFO shape glides. 0 errors, 0 warnings, host_sim PASS. Not yet on the device.
 - 2026-12-14: docs for testers: root README.md is now a player landing page (Katabasis, install in short, feedback),
   the platform overview moved to docs/PLATFORM.md, plugins/Katabasis/README.md became a player's guide and its
   technical sections moved to plugins/Katabasis/docs/TECHNICAL.md. GitHub's front page shows the **default branch**

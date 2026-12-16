@@ -213,7 +213,7 @@ measurement, not by ear yet, so tweak them and save your own.
 | Problem | Try this |
 |---|---|
 | Katabasis isn't in the plugin list | Check MPC OS is 3.10.1 or later, that **both** Enable Enhancements and External Plugin Support are on, then restart. |
-| Still not listed | The folder must be **directly** inside `VST2 Plugins` at the top of the drive. A common mistake is an extra folder from unzipping, like `VST2 Plugins/katabasis-0.5.1/VOXTECH - VST - Katabasis`. The `VST2 Plugins` name must match exactly. |
+| Still not listed | The folder must be **directly** inside `VST2 Plugins` at the top of the drive. A common mistake is an extra folder from unzipping, like `VST2 Plugins/katabasis-0.5.2/VOXTECH - VST - Katabasis`. The `VST2 Plugins` name must match exactly. |
 | The pages look old after an update | Restart the MPC: it caches the plugin's pictures. |
 | No sound through it live | Make sure the audio track's input is your mic and monitoring is on, and that Mix and Output aren't at the bottom. |
 | Crackles or dropouts | Turn off effects you aren't using (UNSUMMONED), turn **Eye** off on the HAUNT page, or use fewer copies at once. Please report it with your MPC model. |
@@ -237,7 +237,8 @@ repository root (see the [main README](../../README.md)).
 
 Version history: 0.1.0 (first build), 0.2.0 Auto Pan, 0.3.0 the Maw engine, 0.4.0 Crypt and Maw on one page plus
 Summoned switches and the heavy presets, 0.5.0 Fuzz replaces the Wire wavefolder and the EYE marks, 0.5.1 no pops when
-effects come back and 10 to 35% less CPU.
+effects come back and 10 to 35% less CPU, 0.5.2 no pop when you pick a preset, cleaner loud peaks, bigger buttons
+(built with SDK 1.2).
 
 ## Credits and licence
 
