@@ -18,7 +18,13 @@
 //   free in Hz or locked to the tempo (kb_pan.h).
 //
 // The EYE page is driven by read-only parameters (48..59; page views 60..64, omen 65) that a worker thread
-// updates ~15 times a second from levels the audio thread measures.
+// updates 10 times a second from levels the audio thread measures.
+//
+// 0.5.3: Katabasis sleeps when nothing passes through it. After 5 s of silence in and out (every tail,
+// echo and Maw loop below -100 dB), process() just writes silence and costs next to nothing; the
+// first block with sound wakes it with no delay and no click (nothing was cleared). A freshly loaded
+// instance starts asleep, so a Katabasis on a silent or unused track costs almost no CPU. The worker
+// thread reports far less to the host (MPC answers each report synchronously) and nothing while it sleeps.
 //
 // Parameter order is PERMANENT once released: append only (see CLAUDE.md).
 
@@ -31,10 +37,19 @@
 #include "kb_pan.h"
 #include "kb_maw.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <thread>
+#if defined(__linux__)
+#include <pthread.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#include <cstdio>
+#endif
 
 namespace {
 
@@ -218,8 +233,13 @@ public:
     void prepare(double sampleRate, int maxBlockSize) override
     {
         (void)maxBlockSize;
-        sr_ = (float)sampleRate;
         if (!worker_.joinable()) worker_ = std::thread([this] { workerLoop(); });
+        // 0.5.3: the host prepares again after every suspend/resume and block-size change (and the
+        // SDK may do it lazily on the audio thread). The lines (~12 MB) only depend on the sample
+        // rate, so an unchanged rate keeps them: a clear, but no reallocation.
+        if (preparedSr_ == sampleRate) { hardReset(); return; }
+        preparedSr_ = sampleRate;
+        sr_ = (float)sampleRate;
         drive_.prepare(sampleRate);
         doubler_.prepare(sampleRate);
         chorus_.prepare(sampleRate);
@@ -264,14 +284,37 @@ public:
         crypt_.setDrain(false); hall_.setDrain(false); maw_.setDrain(false); echo_.setDrain(false);
         augEnv_[0] = augEnv_[1] = augEnv_[2] = 0.0f;
         hauntOnSm_ = getBool(kHauntOn) ? 1.0f : 0.0f;
+        // Every line is clean now: sleep until sound arrives.
+        asleep_ = true; quietRun_ = 0;
     }
 
     void process(mpc::ProcessContext& ctx) override
     {
         const int n = ctx.numFrames;
         if (ctx.numOutputs < 2 || ctx.outputs == nullptr) return;
-        processing_.fetch_add(1, std::memory_order_relaxed);
         audioThread_.store(std::this_thread::get_id(), std::memory_order_relaxed);
+
+        // ----- sleep while silent (0.5.3) ------------------------------------------
+        const float* in0 = ctx.inputs && ctx.numInputs > 0 ? ctx.inputs[0] : nullptr;
+        const float* in1 = ctx.inputs && ctx.numInputs > 1 ? ctx.inputs[1] : nullptr;
+        float inPeak = 0.0f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = in0 ? std::fabs(in0[i]) : 0.0f, b = in1 ? std::fabs(in1[i]) : 0.0f;
+            inPeak = std::max(inPeak, std::max(a, b));
+        }
+        if (asleep_)
+        {
+            if (!(inPeak > kSilence))
+            {
+                // Silence in, and every tail already below -100 dB: silence out, nothing else.
+                for (int c = 0; c < 2; ++c)
+                    if (ctx.outputs[c]) std::memset(ctx.outputs[c], 0, sizeof(float) * (size_t)n);
+                return;
+            }
+            asleep_ = false; quietRun_ = 0;   // sound: wake up (all state was kept, so no click)
+        }
+        processing_.fetch_add(1, std::memory_order_relaxed);
 
         // ----- per-block settings ------------------------------------------------
         Targets t; readTargets(t);
@@ -386,6 +429,7 @@ public:
         const bool runMaw = lifeMaw_.processing(), runHall = lifeHall_.processing();
         const bool dryNeeded = !(t.mix >= 0.99999f && sm_.mix >= 0.99999f);
         const float engK = 1.0f / (0.04f * sr_);
+        float outPeak = 0.0f;
 
         for (int i = 0; i < n; ++i)
         {
@@ -503,7 +547,18 @@ public:
             if (eyeOn) eye_.process(inL, inR, outL, outR);
             ctx.outputs[0][i] = outL;
             ctx.outputs[1][i] = outR;
+            outPeak = std::max(outPeak, std::max(std::fabs(outL), std::fabs(outR)));
         }
+
+        // Fall asleep after kSleepSeconds of silence in and out. That is longer than the
+        // longest loop (the echo's 4.2 s line), so a slow echo between repeats never counts as
+        // silent. Throw and Freeze keep it awake (a frozen tail may be quiet but is wanted).
+        if (inPeak <= kSilence && outPeak <= kSilence && !throwing && !cs.freeze)
+        {
+            quietRun_ += n;
+            if (quietRun_ >= (int)(kSleepSeconds * sr_)) asleep_ = true;   // the worker rests the EYE
+        }
+        else quietRun_ = 0;
 
         // Publish the visualizer levels for the worker (plain relaxed atomics).
         if (eyeOn)
@@ -560,36 +615,102 @@ private:
         return x < 0.0f ? -y : y;
     }
 
-    // Worker: reports the visualizer values to the host at ~15 Hz, only while
-    // audio is running and only when a value moved by a visible step.
+    // A user parameter moved (any thread): the worker refreshes the page pictures on its next tick.
+    void parameterChanged(int index, float plainValue) override
+    {
+        (void)plainValue;
+        if (!isReadout(index)) userEdits_.fetch_add(1, std::memory_order_relaxed);
+    }
+    static bool isReadout(int i) { return (i >= kFirstReadout && i <= kEyeOmen) || (i >= kAugDrive && i <= kAugPan); }
+
+    // 0.5.3: the worker is a plain, normal-priority thread, whatever thread created it. The SDK can
+    // run prepare() lazily on the audio thread, and a thread made there would inherit MPC's real-time
+    // priority and its pin to the audio cores. (Not low priority either: its host calls can hold MPC
+    // locks, so it must not be the thread that gets preempted. Open MPC's wrapper does the same.)
+    static void makeNormalThread()
+    {
+#if defined(__linux__)
+        sched_param sp{}; sp.sched_priority = 0;
+        pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp);
+        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 0);
+        const long ncpu = sysconf(_SC_NPROCESSORS_CONF);
+        if (ncpu > 0 && ncpu <= CPU_SETSIZE)
+        {
+            cpu_set_t all; CPU_ZERO(&all);
+            for (long i = 0; i < ncpu; ++i) CPU_SET((int)i, &all);
+            sched_setaffinity(0, sizeof all, &all);
+        }
+#endif
+    }
+
+    // Worker: reports the visualizer values to the host 10 times a second, only while audio
+    // runs through an awake Katabasis and only when a value moved by a visible step.
+    //
+    // 0.5.3: MPC handles every report (audioMasterAutomate) synchronously and can make it wait on
+    // its UI thread; Open MPC measured a plugin whose meters reported all the time stalling MPC's
+    // audio workers on a Live III. 0.5.2 sent up to ~300 a second with sound playing (24 values at
+    // 15 Hz). Now: 10 Hz, half the steps, and at most kReportsPerTick readouts a tick (the biggest
+    // moves first; the rest follow on the next ticks), so at most ~40 a second, and none at all while
+    // Katabasis sleeps, the host is not processing it, or the Eye is off.
+    static constexpr int kTickMs = 100;
+    static constexpr int kReportsPerTick = 4;
     void workerLoop()
     {
-        uint32_t lastSeen = 0;
+        makeNormalThread();
+        uint32_t lastSeen = 0, lastEdits = ~0u;
+        bool wasActive = true;
         while (running_.load())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(66));
+            std::this_thread::sleep_for(std::chrono::milliseconds(kTickMs));
             const uint32_t seen = processing_.load(std::memory_order_relaxed);
             const bool active = seen != lastSeen;
             lastSeen = seen;
-            const bool eyeOn = getBool(kEye);
-            for (int i = 0; i < kNumReadouts; ++i)
-            {
-                const int p = kFirstReadout + i;
-                float v = (active && eyeOn) ? display(p, meter_[i].load(std::memory_order_relaxed)) : (p == kEyePos ? 0.5f : 0.0f);
-                const int q = (int)std::lround(mpc::clamp(v, 0.0f, 1.0f) * 31.0f);   // 32 visible steps
-                if (q == told_[i]) continue;
-                told_[i] = q;
-                setNormalised(p, (float)q / 31.0f);
-                notifyHostParameterChanged(p);
-            }
-            updateViews(active && eyeOn);
-            updateAugments(active && eyeOn);
+            const uint32_t edits = userEdits_.load(std::memory_order_relaxed);
+            const bool edited = edits != lastEdits;
+            lastEdits = edits;
+            bool pending = false;
+            // Idle, nothing moved and nothing left to send: the readouts already rest.
+            if (!active && !wasActive && !edited && !restPending_) continue;
+            wasActive = active;
+            const bool on = active && getBool(kEye);
+            int budget = kReportsPerTick;
+            pending |= updateReadouts(on, budget);
+            pending |= updateAugments(on, budget);
+            updateViews(on);
+            restPending_ = pending;
         }
     }
 
-    // EYE augments: 8 steps each (Pan: 5 places x 4 strengths), sent only on change.
-    void updateAugments(bool on)
+    // Readouts in kb::kEyeFrames visible steps (the skin's strips have that many frames).
+    // Returns true if some change had to wait for the next tick.
+    bool updateReadouts(bool on, int& budget)
     {
+        constexpr float kSteps = (float)(kb::kEyeFrames - 1);
+        int want[kNumReadouts], order[kNumReadouts], n = 0;
+        for (int i = 0; i < kNumReadouts; ++i)
+        {
+            const int p = kFirstReadout + i;
+            const float v = on ? display(p, meter_[i].load(std::memory_order_relaxed)) : (p == kEyePos ? 0.5f : 0.0f);
+            want[i] = (int)std::lround(mpc::clamp(v, 0.0f, 1.0f) * kSteps);
+            if (want[i] != told_[i]) order[n++] = i;
+        }
+        // Biggest moves first.
+        std::sort(order, order + n, [&](int a, int b) { return std::abs(want[a] - told_[a]) > std::abs(want[b] - told_[b]); });
+        int sent = 0;
+        for (; sent < n && budget > 0; ++sent, --budget)
+        {
+            const int i = order[sent], p = kFirstReadout + i;
+            told_[i] = want[i];
+            setNormalised(p, (float)want[i] / kSteps);
+            notifyHostParameterChanged(p);
+        }
+        return sent < n;
+    }
+
+    // EYE augments: 8 steps each (Pan: 5 places x 4 strengths), sent only on change, within the budget.
+    bool updateAugments(bool on, int& budget)
+    {
+        bool waiting = false;
         for (int i = 0; i < kNumAugs; ++i)
         {
             const float raw = on ? aug_[i].load(std::memory_order_relaxed) : 0.0f;
@@ -609,10 +730,13 @@ private:
                 frames = kb::kAugFrames;
             }
             if (frame == toldAug_[i]) continue;
+            if (budget <= 0) { waiting = true; continue; }
+            --budget;
             toldAug_[i] = frame;
             setNormalised(kAugDrive + i, std::min(1.0f, (frame + 0.001f) / (float)(frames - 1)));
             notifyHostParameterChanged(kAugDrive + i);
         }
+        return waiting;
     }
     // Page pictures follow the knobs whether or not audio runs; omens need audio and the Eye.
     void updateViews(bool omensOn)
@@ -751,7 +875,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 502;         // 0.5.2
+        info.version      = 503;         // 0.5.3
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;
@@ -760,6 +884,7 @@ private:
     }
 
     float sr_ = 44100.0f;
+    double preparedSr_ = 0.0;   // the rate the delay lines were allocated for
     mpc::dsp::Biquad lowCut_[2];
     kb::Drive drive_;
     kb::Doubler doubler_;
@@ -779,6 +904,11 @@ private:
     kb::Life lifeEcho_, lifeCrypt_, lifeMaw_, lifeHall_;
     float engSm_ = 0.0f, hallSm_ = 0.0f, hauntOnSm_ = 1.0f;
     float echoHold_ = 0.0f, cryptHold_ = 0.0f, sendE_ = 0.0f, sendC_ = 0.0f;
+    // Sleep while silent (0.5.3). -100 dBFS, the level the effects already treat as "quiet".
+    static constexpr float kSilence = 1.0e-5f;
+    static constexpr float kSleepSeconds = 5.0f;
+    bool asleep_ = true;
+    int quietRun_ = 0;
 
     std::atomic<float> meter_[kNumReadouts];
     int told_[kNumReadouts];
@@ -788,7 +918,9 @@ private:
     int toldAug_[kNumAugs];
     float augEnv_[3] = {0, 0, 0};   // ghosts, echo, crypt return followers (audio thread)
     kb::Views views_;
-    std::atomic<uint32_t> processing_{0};
+    std::atomic<uint32_t> processing_{0};   // counts awake process() blocks (the worker's "audio is running")
+    std::atomic<uint32_t> userEdits_{0};    // counts user parameter changes (page pictures)
+    bool restPending_ = false;              // worker only: readouts still waiting for their turn
     std::atomic<std::thread::id> audioThread_{};   // the thread process() last ran on (see reset())
     std::atomic<bool> running_{true};
     std::thread worker_;

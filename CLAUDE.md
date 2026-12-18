@@ -135,6 +135,13 @@ Release loop (per version):
 - A view value for an N-frame strip: send `(frame + 0.001) / (N - 1)` (clamped to 1), so the frame survives either
   floor or round in the host (`kb_views.h`).
 - Live III: A55 cores 0-3 slow, A76 cores 4-7 fast; pin heavy worker threads with `reference/open-mpc/fast_cores.h`.
+- MPC answers every `audioMasterAutomate` synchronously (it can wait on its UI thread): keep plugin->host reports few
+  (Katabasis 0.5.3: <= 40/s, none when idle), never from the audio thread, from a normal-priority thread. (2026-12-18)
+- A `std::thread` made in `prepare()` may inherit MPC's real-time priority and audio-core pin (the SDK can prepare lazily
+  on the audio thread): set the thread to SCHED_OTHER on all cores first thing. (2026-12-18)
+- The MPC unpacks every skin picture into a RAM disk (`/var/volatile/tmp/filmstrips` on a Live III) at each skin load and
+  frees it only at power-off: keep frames and strip sizes down (validate.py prints the decoded total). (Open MPC, 2026-10)
+- Make effects sleep on silence: an effect on a silent track still gets process() every block and pays full price. (2026-12-18)
 - An edit screen with no tabs means `TUI.json` failed to parse: run `python3 ~/mpc-sdk/tools/validate.py plugins/<Name>`.
 
 - Live visualizers: the route is plugin-written read-only parameters, left **automatable** (see the 2026-12-12 EYE note

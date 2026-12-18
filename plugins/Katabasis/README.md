@@ -238,7 +238,8 @@ repository root (see the [main README](../../README.md)).
 Version history: 0.1.0 (first build), 0.2.0 Auto Pan, 0.3.0 the Maw engine, 0.4.0 Crypt and Maw on one page plus
 Summoned switches and the heavy presets, 0.5.0 Fuzz replaces the Wire wavefolder and the EYE marks, 0.5.1 no pops when
 effects come back and 10 to 35% less CPU, 0.5.2 no pop when you pick a preset, cleaner loud peaks, bigger buttons
-(built with SDK 1.2).
+(built with SDK 1.2), 0.5.3 sleeps on silence (almost no CPU on an idle track), far fewer screen updates sent to the
+MPC, a lighter skin (an attempt at the whole-MPC crackle Vox heard; not yet confirmed on the device).
 
 ## Credits and licence
 

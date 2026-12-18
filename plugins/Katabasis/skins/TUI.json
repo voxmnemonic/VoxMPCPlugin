@@ -2880,7 +2880,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_wings.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -2899,7 +2899,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "244 172 776 52"
+        "bounds": "248 172 768 52"
        }
       },
       {
@@ -3111,7 +3111,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_wisp.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3144,7 +3144,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_tears.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3177,7 +3177,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_eyes.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3210,7 +3210,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_flame1.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3243,7 +3243,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_flame2.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3276,7 +3276,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_flame3.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3309,7 +3309,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_flame4.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3342,7 +3342,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_flame5.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3375,7 +3375,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_meter.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3408,7 +3408,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_meter.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3441,7 +3441,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_meter.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3474,7 +3474,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "eye_meter.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -3507,7 +3507,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_moth.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -3526,7 +3526,7 @@
         "showWhenDataModelInvalid": "Show",
         "whenVisible": "Always",
         "boundsType": "Absolute",
-        "bounds": "796 52 344 56"
+        "bounds": "828 52 312 56"
        }
       },
       {
@@ -3540,7 +3540,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_eyes.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -3573,7 +3573,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_figure.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -3606,7 +3606,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_whisper_l.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -3639,7 +3639,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_whisper_r.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -3672,7 +3672,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_hand.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -3705,7 +3705,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "omen_bird.png",
-         "numFrames": 64,
+         "numFrames": 33,
          "handleName": "Data"
         }
        },
@@ -4087,7 +4087,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "view_drive.png",
-         "numFrames": 36,
+         "numFrames": 18,
          "handleName": "Data"
         }
        },
@@ -4811,7 +4811,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "ghost_faces_top.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -4844,7 +4844,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "ghost_faces_bottom.png",
-         "numFrames": 32,
+         "numFrames": 16,
          "handleName": "Data"
         }
        },
@@ -5294,7 +5294,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "echo_figures.png",
-         "numFrames": 20,
+         "numFrames": 12,
          "handleName": "Data"
         }
        },
@@ -7268,7 +7268,7 @@
          "imageType": "FilmStrip",
          "colour": "0",
          "image": "view_haunt.png",
-         "numFrames": 25,
+         "numFrames": 15,
          "handleName": "Data"
         }
        },

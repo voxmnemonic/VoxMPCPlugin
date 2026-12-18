@@ -3,7 +3,7 @@
 // Most page pictures are strips bound straight to their knob. Where a picture
 // needs two knobs at once, a read-only "view" parameter picks the frame of a
 // picture strip in the skin (tools/make_skin.py draws the frames; the frame
-// counts below must match it). The worker thread calls Views::update() ~15
+// counts below must match it). The worker thread calls Views::update() 10
 // times a second; a view only changes when the knobs it reflects move.
 //
 // eye_omen plays a short, rare animation on the EYE page (a moth, eyes in the
@@ -18,26 +18,29 @@
 namespace kb {
 
 // Frame layout shared with tools/make_skin.py (VIEW_FRAMES / OMENS there).
-constexpr int kDriveLevels = 12;                  // DRIVE: 3 stages x 12 drive levels
+// 0.5.3: fewer frames (the MPC keeps every skin picture unpacked in RAM; see make_skin.py "skin diet").
+constexpr int kEyeFrames = 16;                    // EYE readouts (meters, wings, wisp, tears, eyes, flames)
+constexpr int kDriveLevels = 6;                   // DRIVE: 3 stages x 6 drive levels
 constexpr int kDriveFrames = 3 * kDriveLevels;
-constexpr int kGhostDouble = 8;                   // GHOSTS faces: 8 Double x 4 Detune steps
-constexpr int kGhostDetune = 4;
+constexpr int kGhostDouble = 8;                   // GHOSTS faces: 8 Double x 2 Detune steps
+constexpr int kGhostDetune = 2;
 constexpr int kGhostFrames = kGhostDouble * kGhostDetune;
-constexpr int kEchoFb = 5;                        // ECHO figures: 4 modes x 5 feedback steps
+constexpr int kEchoFb = 3;                        // ECHO figures: 4 modes x 3 feedback steps
 constexpr int kEchoFrames = 4 * kEchoFb;
 constexpr int kCryptPre = 4;                      // CRYPT tail graph: 4 predelay x 8 decay steps
 constexpr int kCryptDecay = 8;
 constexpr int kCryptFrames = kCryptPre * kCryptDecay;
-constexpr int kHauntDepth = 5;                    // HAUNT: 5 modes x 5 depth steps
+constexpr int kHauntDepth = 3;                    // HAUNT: 5 modes x 3 depth steps
 constexpr int kHauntFrames = 5 * kHauntDepth;
 // 0.5.0 EYE augments (one strip per effect; Pan = 5 places x 4 strengths).
 constexpr int kAugFrames = 8;
 constexpr int kAugPanFrames = 20;
-constexpr int kOmenFrames = 64;
+constexpr int kOmenFrames = 33;
+constexpr int kOmenTicksPerFrame = 3;             // 300 ms a frame at the worker's 100 ms tick (0.5.2: 133 ms)
 
-// Omen events: first frame and length (frames 1..63).
+// Omen events: first frame and length (frames 1..32).
 struct Omen { int first, length; };
-constexpr Omen kOmens[6] = {{1, 12}, {13, 8}, {21, 10}, {31, 12}, {43, 10}, {53, 11}};
+constexpr Omen kOmens[6] = {{1, 6}, {7, 4}, {11, 5}, {16, 6}, {22, 5}, {27, 6}};
 
 // Plain values the views read (filled by the plugin from its parameters).
 struct ViewInputs
@@ -71,7 +74,7 @@ public:
         out[4] = norm(clampi(in.hauntMode, 0, 4) * kHauntDepth + q(in.hauntDepth, kHauntDepth), kHauntFrames);
     }
 
-    // Called every worker tick (~66 ms). Returns the omen frame (0 = none).
+    // Called every worker tick (100 ms). Returns the omen frame (0 = none).
     int omen(bool active)
     {
         if (!active) { event_ = -1; return 0; }
@@ -85,8 +88,8 @@ public:
             step_ = 0;
         }
         const Omen& o = kOmens[event_];
-        const int frame = o.first + step_ / 2;   // each frame holds two ticks (~133 ms)
-        if (++step_ >= o.length * 2) { event_ = -1; wait_ = nextWait(); }
+        const int frame = o.first + step_ / kOmenTicksPerFrame;
+        if (++step_ >= o.length * kOmenTicksPerFrame) { event_ = -1; wait_ = nextWait(); }
         return frame;
     }
 
@@ -99,7 +102,7 @@ public:
     static float omenValue(int frame) { return norm(frame, kOmenFrames); }
 private:
     uint32_t rand() { s_ ^= s_ << 13; s_ ^= s_ >> 17; s_ ^= s_ << 5; return s_; }
-    int nextWait() { return 680 + (int)(rand() % 1100u); }   // ~45 to ~120 s at 66 ms a tick
+    int nextWait() { return 450 + (int)(rand() % 750u); }   // ~45 to ~120 s at 100 ms a tick
 
     float prevDrive_[3] = {-1.0f, -1.0f, -1.0f};
     int lastStage_ = 0;
