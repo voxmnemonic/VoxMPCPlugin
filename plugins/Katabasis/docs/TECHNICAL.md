@@ -87,6 +87,32 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
   of them on no longer clicks.
 - **Mix**: the dry signal runs through the same oversampling filters as the voice, so partial Mix never combs.
 
+**0.5.3 whole-MPC crackle hunt (2026-12-18).** Vox: with Katabasis installed, all audio on the MPC crackled as soon
+as anything played, even with Katabasis not switched on on any track; deleting it stopped it. CPU and RAM read under
+20%. The `.so` itself does nothing at load (no static initialisers, only `VSTPluginMain` exported, the SDK restores
+FPCR after each block), so the suspects are what a living instance does around the audio engine:
+- **Reports to the host.** The EYE worker sent every visible change of 24 read-only values with `audioMasterAutomate`,
+  ~110 a second with sound playing (measured in a real-time harness). MPC handles each one synchronously and can wait
+  on its UI thread (Open MPC measured audio-worker stalls on a Live III from a plugin whose meters reported all the
+  time). Now: 10 Hz tick (was 15), 16 steps per readout (was 32), at most 4 readouts a tick, biggest moves first:
+  ~55 -> at most 40 a second with sound, and **none** while Katabasis sleeps, the host is not processing it, or the Eye is off.
+- **Worker priority.** The SDK can run `prepare()` lazily on the audio thread; a `std::thread` created there inherits
+  MPC's real-time scheduling and its pin to the audio cores. The worker now makes itself a normal SCHED_OTHER thread on
+  all cores first thing (as Open MPC's wrapper does with `PTHREAD_EXPLICIT_SCHED`).
+- **Sleep on silence.** Before, Katabasis cost the same on silence as on a voice (~4.5% of a 128-frame block on the
+  Xeon for the default program, all of it the Maw + dark hall + drive running on zeros). Now, after 5 s of silence in
+  and out (input and output below -100 dBFS, longer than the 4.2 s echo line, Throw and Freeze off) `process()` only
+  writes zeros: 0.01% of a block. The first block with sound wakes it with no delay; nothing is cleared, so no click.
+  A fresh instance starts asleep. Output before sleeping is bit-identical to 0.5.2 (max diff while silent 4.5e-6, below
+  the -100 dB threshold); after waking the reverb's slow modulators carry on from where they stopped.
+- **Re-prepare** (every resume and block-size change) no longer reallocates the ~12 MB of delay lines when the sample
+  rate is unchanged; it only clears them.
+- **Skin load.** The MPC unpacks every skin picture into a RAM disk at each skin load and frees it only at power-off
+  (Open MPC, Live III). Fewer frames (Drive 3 x 6, Ghosts 8 Double x 2 Detune, Echo 4 x 3, Haunt 5 x 3, EYE readouts
+  16, omens 33 at 300 ms a frame): 173 -> 132 MB unpacked per load, art unchanged. `STRIP_SCALE = 2` in make_skin.py
+  would halve every strip (64 MB) if a device test shows the MPC's stretch keeps the pixel art sharp.
+- Unchanged and re-measured: every click test in `tools/soundcheck` and every level equal to 0.5.2.
+
 **0.5.2 crackle pass and SDK 1.2 (2026-12-16).** Vox still heard some crackle on the Live III. Offline hunt
 (new `tools/soundcheck/knobs.py`: every knob turned min -> max -> min in 10 ms steps like a Q-Link; `pops.py` and
 choice switches; per-block CPU over 5 runs; program changes through the harness's new `@t:P=n` events):
@@ -304,6 +330,9 @@ for the 40 ms of a switch).
   no pop or dropout, the old tail fades. Sing loud into Choir Of One or Drowned Cathedral: no crackle on the peaks.
   Sweep Maw LFO through its centre: no click. Every button (segments, ON/OFF, SUMMONED, ENGINE, FREEZE, the EYE
   switches) is easy to hit; SUMMONED sits under the knobs on DRIVE and on the picture on CRYPT.
+- 0.5.3: with Katabasis on a track and off/bypassed, on a silent track, and not in the project at all, play other
+  tracks: no crackle. Sing into it after 10 s of silence: the first word is there at once, no click. The EYE still
+  moves (in 16 steps) and an omen still shows now and then. Every page picture still follows its knobs.
 - Save and reload a project; uninstall.
 
 ## Building the skin

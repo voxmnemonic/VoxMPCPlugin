@@ -284,7 +284,8 @@ def eye_background(rnd):
 
 
 # Film strips. Each returns (frames list of RGBA images at FULL page scale, (x, y) bounds origin).
-N_FRAMES = 32
+# 0.5.3: 16 frames (was 32) for the EYE readouts; the plugin sends them in 16 steps (kb::kEyeFrames).
+N_FRAMES = 16
 
 
 def strip(frames):
@@ -426,11 +427,22 @@ def wings_frames():
 # ---------------------------------------------------------------------------
 # SDK 1.2 warns about strips over ~12 MB decoded: Ghosts (8 x 4), Echo (4 x 5) and Haunt (5 x 5) were cut from
 # 10 x 4, 4 x 6 and 5 x 6 frames in Katabasis 0.5.2 (and film_entry trims transparent borders).
-ECHO_FB, HAUNT_DEPTH, GHOST_DOUBLE = 5, 5, 8
-VIEW_FRAMES = {"View Drive": 36, "View Ghosts": GHOST_DOUBLE * 4, "View Echo": 4 * ECHO_FB, "View Crypt": 32,
-               "View Haunt": 5 * HAUNT_DEPTH}
-OMEN_FRAMES = 64
-OMENS = [("moth", 1, 12), ("eyes", 13, 8), ("figure", 21, 10), ("whisper", 31, 12), ("hand", 43, 10), ("bird", 53, 11)]
+#
+# 0.5.3, skin diet: the MPC unpacks every skin picture into a RAM disk each time it loads the skin and
+# never frees it until a power-off (Open MPC, Live III, 2026-10). At ~170 MB a load, Katabasis filled a
+# Live III's RAM in a session and the whole MPC crackled. Now: fewer frames (Drive 3 x 6, Ghosts 8 x 2,
+# Echo 4 x 3, Haunt 5 x 3, EYE readouts 16, omens 33 at half the frame rate): 173 -> 132 MB.
+# STRIP_SCALE = 2 would store every film strip at half size (64 MB in all) for the MPC to stretch back to
+# the layer's bounds (SDK ui-reference 6.6); the art is 4x pixel art, so no art pixel is lost, but how the
+# MPC filters the stretch is not verified on a device yet, so it stays off.
+DRIVE_LEVELS, ECHO_FB, HAUNT_DEPTH, GHOST_DOUBLE, GHOST_DETUNE = 6, 3, 3, 8, 2
+VIEW_FRAMES = {"View Drive": 3 * DRIVE_LEVELS, "View Ghosts": GHOST_DOUBLE * GHOST_DETUNE, "View Echo": 4 * ECHO_FB,
+               "View Crypt": 32, "View Haunt": 5 * HAUNT_DEPTH}
+# Omens: (name, first frame, frames). Each is drawn from every OMEN_STEP-th step of its original animation
+# (moth 12, eyes 8, figure 10, whisper 12, hand 10, bird 11 steps), and the plugin holds a frame twice as long.
+OMEN_FRAMES, OMEN_STEP = 33, 2
+OMENS = [("moth", 1, 6), ("eyes", 7, 4), ("figure", 11, 5), ("whisper", 16, 6), ("hand", 22, 5), ("bird", 27, 6)]
+STRIP_SCALE = 1
 STAGES = ["VELVET", "RUST", "FUZZ"]
 STAGE_COL = [(P["red"], P["v"][5]), (P["ember"], (110, 38, 10)), (P["tear"][2], P["tear"][0])]
 MOUTHS = ["ONE MOUTH", "THREE MOUTHS", "FIVE MOUTHS", "SEVEN MOUTHS", "NINE MOUTHS"]
@@ -448,6 +460,8 @@ def check_views_header():
     want = {"View Drive": 3 * c["kDriveLevels"], "View Ghosts": c["kGhostDouble"] * c["kGhostDetune"], "View Echo": 4 * c["kEchoFb"],
             "View Crypt": c["kCryptPre"] * c["kCryptDecay"], "View Haunt": 5 * c["kHauntDepth"]}
     omens = [tuple(map(int, m)) for m in re.findall(r"\{(\d+), (\d+)\}", src.split("kOmens[6]")[1].split(";")[0])]
+    if c["kEyeFrames"] != N_FRAMES:
+        sys.exit("make_skin.py and src/kb_views.h disagree on the EYE readout frames")
     if c["kAugFrames"] != AUG_FRAMES or c["kAugPanFrames"] != AUG_PAN_FRAMES:
         sys.exit("make_skin.py and src/kb_views.h disagree on the EYE augment frames")
     if want != VIEW_FRAMES or c["kOmenFrames"] != OMEN_FRAMES or omens != [(a, b) for _, a, b in OMENS]:
@@ -493,8 +507,8 @@ def drive_frames():
     w, h = 180, 28
     for s in range(3):
         hi, lo = STAGE_COL[s]
-        for k in range(12):
-            dv = k / 11
+        for k in range(DRIVE_LEVELS):
+            dv = k / (DRIVE_LEVELS - 1)
             im = plate(w, h)
             d = ImageDraw.Draw(im)
             xs = [i / 40 * 2 - 1 for i in range(41)]
@@ -517,9 +531,10 @@ def drive_frames():
                 prev = py
             # name and drive pips
             text_px(im, 31, 2, STAGES[s], rgba(hi))
-            for p in range(12):
-                put(im, w - 52 + p * 4, 5, hi if p <= k and k > 0 else P["v"][2])
-                put(im, w - 51 + p * 4, 5, hi if p <= k and k > 0 else P["v"][2])
+            pitch = 48 // DRIVE_LEVELS
+            for p in range(DRIVE_LEVELS):
+                put(im, w - 52 + p * pitch, 5, hi if p <= k and k > 0 else P["v"][2])
+                put(im, w - 51 + p * pitch, 5, hi if p <= k and k > 0 else P["v"][2])
             # input sine (dim) and what comes out (filled)
             x0, x1, cy, amp = 31, w - 4, 18, 7
             for x in range(x0, x1):
@@ -539,9 +554,10 @@ def drive_frames():
                         put(im, x, yy, hi)
                 put(im, x, yo, hi)
                 prev = yo
-            if s == 2 and k >= 8:   # Fuzz throws sparks when pushed
-                rnd = random.Random(k)
-                for _ in range(k - 6):
+            k12 = int(round(dv * 11))   # sparks as on the old 12-step scale
+            if s == 2 and k12 >= 8:   # Fuzz throws sparks when pushed
+                rnd = random.Random(k12)
+                for _ in range(k12 - 6):
                     put(im, rnd.randrange(x0, x1), rnd.randrange(9, 27), P["flash"])
             frames.append(finish(im))
     return frames, (60, 476)
@@ -903,12 +919,12 @@ _GHOST_CACHE = []
 
 
 def ghost_face_frames():
-    """View Ghosts: Double (GHOST_DOUBLE steps) x Detune (4 steps). Returns whole frames (cached)."""
+    """View Ghosts: Double (GHOST_DOUBLE steps) x Detune (GHOST_DETUNE steps). Returns whole frames (cached)."""
     if _GHOST_CACHE:
         return _GHOST_CACHE[0]
     frames = []
     w, h = GHOST_SIZE
-    nd, ng = GHOST_DOUBLE, 4
+    nd, ng = GHOST_DOUBLE, GHOST_DETUNE
     for fi in range(nd):
         o = fi / (nd - 1)
         f = int(round(o * (DOUBLE_FRAMES - 1)))   # pair fade-ins keep their old 16-step timing
@@ -2286,7 +2302,7 @@ def omen_strip(first, length, size, draw):
         im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         j = i - first
         if 0 <= j < length:
-            draw(im, j)
+            draw(im, j * OMEN_STEP)
         frames.append(up(im, PX))
     return frames
 
@@ -2668,14 +2684,21 @@ def film_entry(save, pid, name, frames, origin, param, saved=None):
         b = f.getbbox() if f.mode == "RGBA" else (0, 0) + f.size
         if b:
             box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+    if box and STRIP_SCALE > 1:   # whole art pixels only, so the half-size strip is exact
+        box = (box[0] // PX * PX, box[1] // PX * PX, -(-box[2] // PX) * PX, -(-box[3] // PX) * PX)
+        box = (box[0], box[1], min(box[2], frames[0].width), min(box[3], frames[0].height))
     if box and box != (0, 0) + frames[0].size:
         frames = [f.crop(box) for f in frames]
         origin = (origin[0] + box[0], origin[1] + box[1])
+    w, h = frames[0].size
     if saved is None or name not in saved:
-        save(strip(frames), name)
+        stored = frames
+        if STRIP_SCALE > 1 and w % STRIP_SCALE == 0 and h % STRIP_SCALE == 0:
+            # Every other row and column: each 4x4 art pixel becomes 2x2 (its scanline row kept).
+            stored = [f.resize((w // STRIP_SCALE, h // STRIP_SCALE), Image.NEAREST) for f in frames]
+        save(strip(stored), name)
         if saved is not None:
             saved.add(name)
-    w, h = frames[0].size
     e = entry(name[:-4], "Image",
               {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": name,
                "numFrames": len(frames), "handleName": "Data"},
