@@ -875,7 +875,7 @@ private:
         info.name         = "Katabasis";
         info.vendor       = "VOXTECH";   // must match plugin.json "manufacturer"
         info.uniqueId     = MPC_FOURCC('V', 'X', 'K', 'B');   // must match plugin.json "uid"
-        info.version      = 503;         // 0.5.3
+        info.version      = 504;         // 0.5.4
         info.isInstrument = false;
         info.numInputs    = 2;
         info.numOutputs   = 2;

@@ -87,6 +87,19 @@ How each part is built, and what was measured (offline at 44.1 kHz against the 0
   of them on no longer clicks.
 - **Mix**: the dry signal runs through the same oversampling filters as the voice, so partial Mix never combs.
 
+**0.5.4 skin diet (2026-12-21).** The 0.5.3 build has not been on the device yet; Vox described the same whole-MPC
+crackle again (still there after Katabasis came off every track, gone once it was deleted). The skin is the one suspect
+that outlives the instances: each skin load adds its unpacked pictures to the filmstrip RAM disk until a power-off.
+`STRIP_SCALE = 2` in make_skin.py: every FilmStrip image layer is stored at half width and height (every other row and
+column of the 4x pixel art, its scanline row kept) and the MPC stretches it to the layer's bounds (SDK ui-reference
+6.6: "A FilmStrip frame is stretched to the entry's bounds"). Bounds, frame counts and `TUI.json` are unchanged.
+Unpacked per load: 132 -> 58 MB in all (FilmStrip image layers ~91 -> ~23 MB; the page backgrounds, 22.5 MB, are
+`Regular` images, drawn unscaled, so they stay; the knob and fader strips, ~13 MB, are the UI kit's). An offline
+stretch back (nearest and bilinear) of a Ghosts frame is indistinguishable from the 0.5.3 art at the device's size.
+No code or parameter change (version 504). 0 errors, 0 warnings, host_sim PASS (20 passed, 0 warnings).
+If 0.5.4 still crackles, the next test is a beta (own name + uid) with the EYE worker removed (no plugin->host reports
+at all), to tell the two remaining mechanisms apart.
+
 **0.5.3 whole-MPC crackle hunt (2026-12-18).** Vox: with Katabasis installed, all audio on the MPC crackled as soon
 as anything played, even with Katabasis not switched on on any track; deleting it stopped it. CPU and RAM read under
 20%. The `.so` itself does nothing at load (no static initialisers, only `VSTPluginMain` exported, the SDK restores
@@ -333,6 +346,8 @@ for the 40 ms of a switch).
 - 0.5.3: with Katabasis on a track and off/bypassed, on a silent track, and not in the project at all, play other
   tracks: no crackle. Sing into it after 10 s of silence: the first word is there at once, no click. The EYE still
   moves (in 16 steps) and an omen still shows now and then. Every page picture still follows its knobs.
+- 0.5.4: power the MPC off and on first (empties the picture cache), then open the Katabasis screen 20+ times across
+  tracks: no crackle, every picture sharp and in place (the half-size strips are stretched back by the MPC).
 - Save and reload a project; uninstall.
 
 ## Building the skin

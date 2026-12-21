@@ -249,3 +249,8 @@ Release loop (per version):
   the platform overview moved to docs/PLATFORM.md, plugins/Katabasis/README.md became a player's guide and its
   technical sections moved to plugins/Katabasis/docs/TECHNICAL.md. GitHub's front page shows the **default branch**
   (claude/project-thread-9av96l as of 2026-12-14, not main): testers only see these docs once they reach that branch.
+- 2026-12-21: Katabasis 0.5.4 (branch claude/katabasis-0.5.4-skin-diet, on 0.5.3): `STRIP_SCALE = 2`, every FilmStrip
+  image layer stored at half size and stretched back by the MPC; 132 -> 58 MB unpacked per skin load. No code change.
+  0 errors, 0 warnings, host_sim PASS. Not yet on the device. A guard that skipped the same-rate clear in prepare() on
+  the audio thread was tried and dropped: host_sim re-prepares on the processing thread, so it then saw a tail after
+  silence (WARN in check 4).
