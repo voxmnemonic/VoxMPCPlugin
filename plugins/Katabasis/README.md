@@ -239,7 +239,9 @@ Version history: 0.1.0 (first build), 0.2.0 Auto Pan, 0.3.0 the Maw engine, 0.4.
 Summoned switches and the heavy presets, 0.5.0 Fuzz replaces the Wire wavefolder and the EYE marks, 0.5.1 no pops when
 effects come back and 10 to 35% less CPU, 0.5.2 no pop when you pick a preset, cleaner loud peaks, bigger buttons
 (built with SDK 1.2), 0.5.3 sleeps on silence (almost no CPU on an idle track), far fewer screen updates sent to the
-MPC, a lighter skin (an attempt at the whole-MPC crackle Vox heard; not yet confirmed on the device).
+MPC, a lighter skin (an attempt at the whole-MPC crackle Vox heard; not yet confirmed on the device). 0.5.4 stores the
+animated pictures at half size for the MPC to stretch back (less than half the memory each time the screen opens),
+the second step against that crackle; not yet confirmed on the device either.
 
 ## Credits and licence
 

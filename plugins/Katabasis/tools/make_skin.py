@@ -435,6 +435,11 @@ def wings_frames():
 # STRIP_SCALE = 2 would store every film strip at half size (64 MB in all) for the MPC to stretch back to
 # the layer's bounds (SDK ui-reference 6.6); the art is 4x pixel art, so no art pixel is lost, but how the
 # MPC filters the stretch is not verified on a device yet, so it stays off.
+# 0.5.4: on. Vox's Live III still crackled across the whole MPC with Katabasis installed, even after it
+# was taken off every track: the filmstrip RAM disk only empties at power-off, so every skin load adds to
+# it. The SDK documents that a FilmStrip frame is stretched to the entry's bounds (ui-reference 6.6), so
+# half-size strips cost a quarter of the RAM per load. If the stretched art looks soft on the device,
+# that is the price; set this back to 1 only together with a bigger frame cut.
 DRIVE_LEVELS, ECHO_FB, HAUNT_DEPTH, GHOST_DOUBLE, GHOST_DETUNE = 6, 3, 3, 8, 2
 VIEW_FRAMES = {"View Drive": 3 * DRIVE_LEVELS, "View Ghosts": GHOST_DOUBLE * GHOST_DETUNE, "View Echo": 4 * ECHO_FB,
                "View Crypt": 32, "View Haunt": 5 * HAUNT_DEPTH}
@@ -442,7 +447,7 @@ VIEW_FRAMES = {"View Drive": 3 * DRIVE_LEVELS, "View Ghosts": GHOST_DOUBLE * GHO
 # (moth 12, eyes 8, figure 10, whisper 12, hand 10, bird 11 steps), and the plugin holds a frame twice as long.
 OMEN_FRAMES, OMEN_STEP = 33, 2
 OMENS = [("moth", 1, 6), ("eyes", 7, 4), ("figure", 11, 5), ("whisper", 16, 6), ("hand", 22, 5), ("bird", 27, 6)]
-STRIP_SCALE = 1
+STRIP_SCALE = 2
 STAGES = ["VELVET", "RUST", "FUZZ"]
 STAGE_COL = [(P["red"], P["v"][5]), (P["ember"], (110, 38, 10)), (P["tear"][2], P["tear"][0])]
 MOUTHS = ["ONE MOUTH", "THREE MOUTHS", "FIVE MOUTHS", "SEVEN MOUTHS", "NINE MOUTHS"]
